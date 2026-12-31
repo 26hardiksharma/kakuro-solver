@@ -1,46 +1,69 @@
-import  java.util.*;
+import java.util.*;
 
 public class CombinationGenerator {
-    private record RunKey(int sum,int length) {}
-    private static Map<RunKey, List<Integer>> combinations = new HashMap<>();
+    private static final int MAX_SUM = 45;
+    private static final int MAX_LENGTH = 9;
+    private static final int[] EMPTY_MASKS = new int[0];
 
-    private static void generateCombinations(int remainingSum,int start,int remainingCount,Set<Integer> current,List<Integer> result) {
-        
-        if(remainingSum < remainingCount) return;
-        if(remainingCount == 0) {
-            if(remainingSum == 0) {
-                int mask = 0;
-                for(int digit: current) {
-                    mask |= (1<< digit);
-                }
-                result.add(mask);
+    private static final int[][][] COMBINATION_MASKS = new int[MAX_SUM + 1][MAX_LENGTH + 1][];
+    @SuppressWarnings("unchecked")
+    private static final List<Integer>[][] COMBINATION_LISTS = new List[MAX_SUM + 1][MAX_LENGTH + 1];
+    private static boolean initialized = false;
+
+    private static void generateCombinations(
+            int remainingSum,
+            int start,
+            int remainingCount,
+            int currentMask,
+            List<Integer> result) {
+        if (remainingSum < remainingCount) return;
+        if (remainingCount == 0) {
+            if (remainingSum == 0) {
+                result.add(currentMask);
             }
             return;
         }
-        for(int i = start;i<10;i++) {
-            current.add(i);
-            generateCombinations(remainingSum-i, i+1, remainingCount-1, current, result);
-            current.remove(i);
+        // Prune branches that cannot pick remainingCount distinct digits in 1..9.
+        for (int i = start; i <= 9 - remainingCount + 1; i++) {
+            if (i > remainingSum) break;
+            generateCombinations(remainingSum - i, i + 1, remainingCount - 1, currentMask | (1 << i), result);
         }
-
     }
 
+    /** Precomputes all distinct-digit combination bitmasks for sums 1..45 and lengths 1..9. */
     public static void initialize() {
-        combinations.clear();
-        for (int length = 1; length <= 9; length++) {
-            for (int sum = 1; sum <= 45; sum++) {
-
+        for (int length = 1; length <= MAX_LENGTH; length++) {
+            for (int sum = 1; sum <= MAX_SUM; sum++) {
                 List<Integer> result = new ArrayList<>();
+                generateCombinations(sum, 1, length, 0, result);
 
-                generateCombinations(sum, 1, length, new HashSet<>(), result);
-                
-                combinations.put(new RunKey(sum, length),result);
+                int[] masks = new int[result.size()];
+                for (int i = 0; i < result.size(); i++) {
+                    masks[i] = result.get(i);
+                }
+
+                COMBINATION_MASKS[sum][length] = masks;
+                COMBINATION_LISTS[sum][length] = Collections.unmodifiableList(result);
             }
         }
+        initialized = true;
     }
 
+    /** Returns primitive bitmask array for (sum, length), or empty array if out of bounds. */
+    public static int[] getCombinationMasks(int sum, int length) {
+        if (!initialized || sum < 1 || sum > MAX_SUM || length < 1 || length > MAX_LENGTH) {
+            return EMPTY_MASKS;
+        }
+        int[] masks = COMBINATION_MASKS[sum][length];
+        return masks != null ? masks : EMPTY_MASKS;
+    }
+
+    /** Returns unmodifiable list of combination bitmasks for (sum, length), or empty list if out of bounds. */
     public static List<Integer> getCombinations(int sum, int length) {
-        return combinations.get(new RunKey(sum, length));
+        if (!initialized || sum < 1 || sum > MAX_SUM || length < 1 || length > MAX_LENGTH) {
+            return Collections.emptyList();
+        }
+        List<Integer> list = COMBINATION_LISTS[sum][length];
+        return list != null ? list : Collections.emptyList();
     }
-
 }

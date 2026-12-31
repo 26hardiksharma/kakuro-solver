@@ -68,18 +68,8 @@ public class LargePuzzleTest {
         board.initializeRuns();
 
         CombinationGenerator.initialize();
-        int mask = CombinationGenerator.getCombinations(10, 4).get(0);
 
-        System.out.println("Mask: " + mask);
-        System.out.println("Binary: " + Integer.toBinaryString(mask));
-
-        int usedMask = 1 << 4;
-
-        System.out.println(
-            "Compatible: " + ((mask & usedMask) == usedMask)
-        );
         Solver solver = new Solver(board);
-        System.out.println("OK.");
         long start = System.nanoTime();
 
         if (solver.solveMRV()) {

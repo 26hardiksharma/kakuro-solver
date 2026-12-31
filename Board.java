@@ -128,6 +128,13 @@ public class Board {
         }
     }
 
+    public List<Run> getAllRuns() {
+        List<Run> all = new ArrayList<>();
+        if (horizontalRuns != null) all.addAll(horizontalRuns);
+        if (verticalRuns != null) all.addAll(verticalRuns);
+        return all;
+    }
+
     public Cell getEmptyCell() {
         for (int i = 0; i < rows; i++) {
             for (int j = 0; j < cols; j++) {
