@@ -1,0 +1,105 @@
+import java.util.ArrayList;
+import java.util.List;
+
+public class Board {
+    private final Cell[][] grid;
+    private final int rows;
+    private final int cols;
+
+    public Board(int rows, int cols) {
+        this.rows = rows;
+        this.cols = cols;
+        this.grid = new Cell[rows][cols];
+
+        initialize();
+    }
+
+    private void initialize() {
+        for (int i = 0; i < rows; i++) {
+            for (int j = 0; j < cols; j++) {
+                grid[i][j] = new Cell();
+            }
+        }
+    }
+
+    public Cell getCell(int row, int col) {
+        return grid[row][col];
+    }
+
+    public void display() {
+        for (int i = 0; i < rows; i++) {
+            for (int j = 0; j < cols; j++) {
+                Cell cell = grid[i][j];
+
+                if (cell.isBlack) {
+                    System.out.print("# ");
+                } else if (cell.value == 0) {
+                    System.out.print(". ");
+                } else {
+                    System.out.print(cell.value + " ");
+                }
+            }
+            System.out.println();
+        }
+    }
+
+    public void setBlackCell(int row, int col, int acrossSum, int downSum) {
+        grid[row][col] = new Cell(true, 0, acrossSum, downSum);
+    }
+
+    public List<Run> getHorizontalRuns() {
+        List<Run> runs = new ArrayList<>();
+
+        for (int i = 0; i < rows; i++) {
+            for (int j = 1; j < cols; j++) {
+
+                // A white cell immediately after a black clue cell
+                if (grid[i][j].isBlack || !grid[i][j - 1].isBlack) {
+                    continue;
+                }
+
+                List<Cell> cells = new ArrayList<>();
+                int k = j;
+
+                while (k < cols && !grid[i][k].isBlack) {
+                    cells.add(grid[i][k]);
+                    k++;
+                }
+
+                int targetSum = grid[i][j - 1].acrossSum;
+
+                if (!cells.isEmpty()) {
+                    runs.add(new Run(cells, targetSum));
+                }
+            }
+        }
+        return runs;
+
+    }
+    public List<Run> getVerticalRuns() {
+        List<Run> runs = new ArrayList<>();
+        for(int j = 0;j<cols;j++) {
+            for(int i = 1;i<rows;i++) {
+                if(grid[i][j].isBlack || !grid[i-1][j].isBlack) {
+                    continue;
+                }
+                List<Cell> cells = new ArrayList<>();
+    
+                int k = i;
+    
+                while(k<rows && !grid[k][j].isBlack) {
+                    cells.add(grid[k][j]);
+                    k++;
+                }
+                int targetSum = grid[i-1][j].downSum;
+                if(!cells.isEmpty()) {
+                    runs.add(new Run(cells, targetSum));
+                }
+            }
+
+        }
+        return runs;
+    }
+
+    
+}
