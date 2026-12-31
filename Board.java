@@ -54,7 +54,13 @@ public class Board {
     }
 
     public void setBlackCell(int row, int col, int acrossSum, int downSum) {
+        if (row < 0 || row >= rows || col < 0 || col >= cols) {
+            throw new IndexOutOfBoundsException("Cell (" + row + ", " + col + ") out of bounds.");
+        }
         grid[row][col] = new Cell(true, 0, acrossSum, downSum);
+        // Invalidate previously built runs so callers must re-run initializeRuns().
+        horizontalRuns = null;
+        verticalRuns = null;
     }
 
     public List<Run> getHorizontalRuns() {
@@ -112,6 +118,13 @@ public class Board {
     }
 
     public void initializeRuns() {
+        for (int i = 0; i < rows; i++) {
+            for (int j = 0; j < cols; j++) {
+                grid[i][j].horizontalRun = null;
+                grid[i][j].verticalRun = null;
+            }
+        }
+
         horizontalRuns = getHorizontalRuns();
         verticalRuns = getVerticalRuns();
 
@@ -121,9 +134,19 @@ public class Board {
             }
         }
 
-        for(Run run: verticalRuns) {
-            for(Cell cell : run.getCells()) {
+        for (Run run : verticalRuns) {
+            for (Cell cell : run.getCells()) {
                 cell.verticalRun = run;
+            }
+        }
+
+        for (int i = 0; i < rows; i++) {
+            for (int j = 0; j < cols; j++) {
+                Cell cell = grid[i][j];
+                if (!cell.isBlack && (cell.horizontalRun == null || cell.verticalRun == null)) {
+                    throw new IllegalStateException(
+                            "White cell at (" + i + ", " + j + ") is missing a black clue border above or to the left.");
+                }
             }
         }
     }

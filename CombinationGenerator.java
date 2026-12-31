@@ -1,14 +1,15 @@
 import java.util.*;
 
 public class CombinationGenerator {
-    private static final int MAX_SUM = 45;
-    private static final int MAX_LENGTH = 9;
+    static final int MAX_DIGIT = 9;
+    static final int MAX_SUM = 45;
+    static final int MAX_LENGTH = 9;
     private static final int[] EMPTY_MASKS = new int[0];
 
     private static final int[][][] COMBINATION_MASKS = new int[MAX_SUM + 1][MAX_LENGTH + 1][];
     @SuppressWarnings("unchecked")
     private static final List<Integer>[][] COMBINATION_LISTS = new List[MAX_SUM + 1][MAX_LENGTH + 1];
-    private static boolean initialized = false;
+    private static volatile boolean initialized = false;
 
     private static void generateCombinations(
             int remainingSum,
@@ -24,7 +25,7 @@ public class CombinationGenerator {
             return;
         }
         // Prune branches that cannot pick remainingCount distinct digits in 1..9.
-        for (int i = start; i <= 9 - remainingCount + 1; i++) {
+        for (int i = start; i <= MAX_DIGIT - remainingCount + 1; i++) {
             if (i > remainingSum) break;
             generateCombinations(remainingSum - i, i + 1, remainingCount - 1, currentMask | (1 << i), result);
         }
@@ -49,9 +50,17 @@ public class CombinationGenerator {
         initialized = true;
     }
 
+    private static void ensureInitialized() {
+        if (!initialized) {
+            throw new IllegalStateException(
+                    "CombinationGenerator has not been initialized. Call CombinationGenerator.initialize() first.");
+        }
+    }
+
     /** Returns primitive bitmask array for (sum, length), or empty array if out of bounds. */
     public static int[] getCombinationMasks(int sum, int length) {
-        if (!initialized || sum < 1 || sum > MAX_SUM || length < 1 || length > MAX_LENGTH) {
+        ensureInitialized();
+        if (sum < 1 || sum > MAX_SUM || length < 1 || length > MAX_LENGTH) {
             return EMPTY_MASKS;
         }
         int[] masks = COMBINATION_MASKS[sum][length];
@@ -60,7 +69,8 @@ public class CombinationGenerator {
 
     /** Returns unmodifiable list of combination bitmasks for (sum, length), or empty list if out of bounds. */
     public static List<Integer> getCombinations(int sum, int length) {
-        if (!initialized || sum < 1 || sum > MAX_SUM || length < 1 || length > MAX_LENGTH) {
+        ensureInitialized();
+        if (sum < 1 || sum > MAX_SUM || length < 1 || length > MAX_LENGTH) {
             return Collections.emptyList();
         }
         List<Integer> list = COMBINATION_LISTS[sum][length];

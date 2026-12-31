@@ -5,7 +5,6 @@ public class Cell {
     int value = 0;
     int acrossSum = 0;
     int downSum = 0;
-    int candidatesMask = ALL_DIGITS_MASK;
 
     Run horizontalRun;
     Run verticalRun;
@@ -18,27 +17,6 @@ public class Cell {
         this.value = value;
         this.acrossSum = acrossSum;
         this.downSum = downSum;
-    }
-
-    public void display(Cell[][] board) {
-        int m = board.length;
-        int n = board[0].length;
-
-        for (int i = 0; i < m; i++) {
-            for (int j = 0; j < n; j++) {
-                Cell c = board[i][j];
-
-                if (c.isBlack) {
-                    System.out.print("# ");
-                } else if (c.value == 0) {
-                    System.out.print(". ");
-                } else {
-                    System.out.print(c.value + " ");
-                }
-            }
-
-            System.out.println();
-        }
     }
 
     public void display() {

@@ -30,6 +30,34 @@ public class Solver {
         }
     }
 
+    private static final class RunQueue {
+        private final ArrayDeque<Run> queue = new ArrayDeque<>();
+        private final Set<Run> inQueue = Collections.newSetFromMap(new IdentityHashMap<>());
+
+        void enqueue(Run run) {
+            if (run != null && inQueue.add(run)) {
+                queue.addLast(run);
+            }
+        }
+
+        Run poll() {
+            Run run = queue.pollFirst();
+            if (run != null) {
+                inQueue.remove(run);
+            }
+            return run;
+        }
+
+        boolean isEmpty() {
+            return queue.isEmpty();
+        }
+
+        void clear() {
+            queue.clear();
+            inQueue.clear();
+        }
+    }
+
     private final Board board;
     private long attempts = 0;
 
@@ -37,8 +65,33 @@ public class Solver {
         this.board = board;
     }
 
+    private List<Cell> collectValidatedWhiteCells() {
+        List<Cell> whiteList = new ArrayList<>();
+        for (int i = 0; i < board.getRows(); i++) {
+            for (int j = 0; j < board.getCols(); j++) {
+                Cell c = board.getCell(i, j);
+                if (c.isBlack) continue;
+                if (c.horizontalRun == null || c.verticalRun == null) {
+                    throw new IllegalStateException("Board runs must be initialized before solving.");
+                }
+                if (c.value < 0 || c.value > CombinationGenerator.MAX_DIGIT) {
+                    return null;
+                }
+                whiteList.add(c);
+            }
+        }
+        return whiteList;
+    }
+
     public boolean solve() {
         attempts = 0;
+        List<Cell> whiteCells = collectValidatedWhiteCells();
+        if (whiteCells == null) return false;
+        for (Cell c : whiteCells) {
+            if (c.value != 0 && (!c.horizontalRun.isValid() || !c.verticalRun.isValid())) {
+                return false;
+            }
+        }
         return solveSimple();
     }
 
@@ -46,7 +99,7 @@ public class Solver {
         Cell cell = board.getEmptyCell();
         if (cell == null) return true;
 
-        for (int i = 1; i < 10; i++) {
+        for (int i = 1; i <= CombinationGenerator.MAX_DIGIT; i++) {
             attempts++;
             cell.value = i;
             if (cell.horizontalRun.isValid() && cell.verticalRun.isValid()) {
@@ -64,62 +117,56 @@ public class Solver {
     public boolean solveMRV() {
         attempts = 0;
 
-        List<Cell> whiteList = new ArrayList<>();
-        for (int i = 0; i < board.getRows(); i++) {
-            for (int j = 0; j < board.getCols(); j++) {
-                Cell c = board.getCell(i, j);
-                if (c.isBlack) continue;
-                if (c.horizontalRun == null || c.verticalRun == null) {
-                    throw new IllegalStateException("Board runs must be initialized before solving.");
-                }
-                if (c.value == 0) {
-                    c.candidatesMask = Cell.ALL_DIGITS_MASK;
-                } else if (c.value >= 1 && c.value <= 9) {
-                    c.candidatesMask = 1 << c.value;
-                } else {
-                    return false;
-                }
-                whiteList.add(c);
-            }
+        List<Cell> whiteList = collectValidatedWhiteCells();
+        if (whiteList == null) return false;
+
+        for (Cell c : whiteList) {
+            c.candidatesMask = (c.value == 0) ? Cell.ALL_DIGITS_MASK : (1 << c.value);
         }
 
         Cell[] whiteCells = whiteList.toArray(new Cell[0]);
-        ArrayDeque<Run> queue = new ArrayDeque<>();
+        RunQueue queue = new RunQueue();
         Trail trail = new Trail();
         int[] runInfo = new int[6];
-        Cell[] emptyBuf = new Cell[9];
-        int[] perCellAllowed = new int[9];
-        boolean[] dead = new boolean[1024];
+        Cell[] emptyBuf = new Cell[CombinationGenerator.MAX_LENGTH];
+        int[] perCellAllowed = new int[CombinationGenerator.MAX_LENGTH];
+        int[] deadStamp = new int[Run.MAX_DIGIT_MASK_SIZE];
+        int[] stampRef = {0};
 
-        for (Run run : board.getAllRuns()) {
-            enqueue(run, queue);
-        }
+        try {
+            for (Run run : board.getAllRuns()) {
+                queue.enqueue(run);
+            }
 
-        if (!propagate(queue, trail, runInfo, emptyBuf, perCellAllowed, dead)) {
-            trail.undoTo(0);
-            return false;
-        }
-
-        List<Cell[]> components = buildComponents(whiteCells);
-        components.sort(Comparator.comparingInt(a -> a.length));
-
-        for (Cell[] component : components) {
-            if (!searchMRV(component, queue, trail, runInfo, emptyBuf, perCellAllowed, dead)) {
+            if (!propagate(queue, trail, runInfo, emptyBuf, perCellAllowed, deadStamp, stampRef)) {
                 trail.undoTo(0);
                 return false;
             }
+
+            List<Cell[]> components = buildComponents(whiteCells);
+            components.sort(Comparator.comparingInt(Solver::countEmptyCells));
+
+            for (Cell[] component : components) {
+                if (!searchMRV(component, queue, trail, runInfo, emptyBuf, perCellAllowed, deadStamp, stampRef)) {
+                    trail.undoTo(0);
+                    return false;
+                }
+            }
+            return true;
+        } finally {
+            queue.clear();
         }
-        return true;
     }
 
     private boolean searchMRV(
             Cell[] component,
-            ArrayDeque<Run> queue,
+            RunQueue queue,
             Trail trail,
             int[] runInfo,
             Cell[] emptyBuf,
             int[] perCellAllowed,
-            boolean[] dead) {
+            int[] deadStamp,
+            int[] stampRef) {
         Cell cell = selectMRVCell(component);
         if (cell == null) return true;
         if (cell.candidatesMask == 0) return false;
@@ -136,11 +183,11 @@ public class Solver {
             cell.value = Integer.numberOfTrailingZeros(bit);
             cell.candidatesMask = bit;
 
-            enqueue(cell.horizontalRun, queue);
-            enqueue(cell.verticalRun, queue);
+            queue.enqueue(cell.horizontalRun);
+            queue.enqueue(cell.verticalRun);
 
-            if (propagate(queue, trail, runInfo, emptyBuf, perCellAllowed, dead)
-                    && searchMRV(component, queue, trail, runInfo, emptyBuf, perCellAllowed, dead)) {
+            if (propagate(queue, trail, runInfo, emptyBuf, perCellAllowed, deadStamp, stampRef)
+                    && searchMRV(component, queue, trail, runInfo, emptyBuf, perCellAllowed, deadStamp, stampRef)) {
                 return true;
             }
 
@@ -151,18 +198,18 @@ public class Solver {
     }
 
     private boolean propagate(
-            ArrayDeque<Run> queue,
+            RunQueue queue,
             Trail trail,
             int[] runInfo,
             Cell[] emptyBuf,
             int[] perCellAllowed,
-            boolean[] dead) {
+            int[] deadStamp,
+            int[] stampRef) {
         while (!queue.isEmpty()) {
-            Run run = queue.pollFirst();
-            run.inQueue = false;
+            Run run = queue.poll();
 
-            if (!run.analyzeDomains(runInfo, emptyBuf, perCellAllowed, dead)) {
-                clearQueue(queue);
+            if (!run.analyzeDomains(runInfo, emptyBuf, perCellAllowed, deadStamp, stampRef)) {
+                queue.clear();
                 return false;
             }
 
@@ -181,22 +228,22 @@ public class Solver {
                 int minC = Integer.numberOfTrailingZeros(m);
                 int maxC = 31 - Integer.numberOfLeadingZeros(m);
                 int lo = Math.max(1, remTarget - (sumMax - maxC));
-                int hi = Math.min(9, remTarget - (sumMin - minC));
+                int hi = Math.min(CombinationGenerator.MAX_DIGIT, remTarget - (sumMin - minC));
                 if (lo > hi) {
-                    clearQueue(queue);
+                    queue.clear();
                     return false;
                 }
                 int boundsMask = ((1 << (hi + 1)) - 1) ^ ((1 << lo) - 1);
                 int narrowed = m & perCellAllowed[i] & boundsMask;
                 if (narrowed == 0) {
-                    clearQueue(queue);
+                    queue.clear();
                     return false;
                 }
                 if (narrowed != m) {
                     trail.record(c);
                     c.candidatesMask = narrowed;
-                    enqueue(c.horizontalRun, queue);
-                    enqueue(c.verticalRun, queue);
+                    queue.enqueue(c.horizontalRun);
+                    queue.enqueue(c.verticalRun);
                 }
             }
 
@@ -216,13 +263,13 @@ public class Solver {
                                 if (other.value == 0 && (other.candidatesMask & pairMask) != 0) {
                                     int narrowed = other.candidatesMask & inv;
                                     if (narrowed == 0) {
-                                        clearQueue(queue);
+                                        queue.clear();
                                         return false;
                                     }
                                     trail.record(other);
                                     other.candidatesMask = narrowed;
-                                    enqueue(other.horizontalRun, queue);
-                                    enqueue(other.verticalRun, queue);
+                                    queue.enqueue(other.horizontalRun);
+                                    queue.enqueue(other.verticalRun);
                                 }
                             }
                         }
@@ -247,14 +294,14 @@ public class Solver {
                     }
                 }
                 if (matchCount == 0) {
-                    clearQueue(queue);
+                    queue.clear();
                     return false;
                 }
                 if (matchCount == 1 && unique.candidatesMask != bit) {
                     trail.record(unique);
                     unique.candidatesMask = bit;
-                    enqueue(unique.horizontalRun, queue);
-                    enqueue(unique.verticalRun, queue);
+                    queue.enqueue(unique.horizontalRun);
+                    queue.enqueue(unique.verticalRun);
                 }
             }
 
@@ -265,14 +312,14 @@ public class Solver {
                 if (c.value == 0 && Integer.bitCount(c.candidatesMask) == 1) {
                     int bit = c.candidatesMask;
                     if ((assignedInPass & bit) != 0) {
-                        clearQueue(queue);
+                        queue.clear();
                         return false;
                     }
                     assignedInPass |= bit;
                     trail.record(c);
                     c.value = Integer.numberOfTrailingZeros(bit);
-                    enqueue(c.horizontalRun, queue);
-                    enqueue(c.verticalRun, queue);
+                    queue.enqueue(c.horizontalRun);
+                    queue.enqueue(c.verticalRun);
                 }
             }
         }
@@ -301,6 +348,14 @@ public class Solver {
             components.add(comp.toArray(new Cell[0]));
         }
         return components;
+    }
+
+    private static int countEmptyCells(Cell[] cells) {
+        int count = 0;
+        for (Cell c : cells) {
+            if (c.value == 0) count++;
+        }
+        return count;
     }
 
     private Cell selectMRVCell(Cell[] whiteCells) {
@@ -336,19 +391,6 @@ public class Solver {
             if (cell.value == 0) count++;
         }
         return count;
-    }
-
-    private static void enqueue(Run run, ArrayDeque<Run> queue) {
-        if (run != null && !run.inQueue) {
-            run.inQueue = true;
-            queue.addLast(run);
-        }
-    }
-
-    private static void clearQueue(ArrayDeque<Run> queue) {
-        while (!queue.isEmpty()) {
-            queue.pollFirst().inQueue = false;
-        }
     }
 
     public void resetAttempts() {

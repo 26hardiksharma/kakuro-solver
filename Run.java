@@ -1,14 +1,15 @@
 import java.util.*;
 
 public class Run {
+    static final int MAX_DIGIT_MASK_SIZE = 1 << (CombinationGenerator.MAX_DIGIT + 1);
+
     private final List<Cell> cells;
     private final Cell[] cellArray;
     private final int targetSum;
-    boolean inQueue = false;
 
     public Run(List<Cell> cells, int targetSum) {
-        this.cells = cells;
         this.cellArray = cells.toArray(new Cell[0]);
+        this.cells = Collections.unmodifiableList(Arrays.asList(this.cellArray));
         this.targetSum = targetSum;
     }
 
@@ -42,7 +43,7 @@ public class Run {
         for (Cell c : cellArray) {
             int val = c.value;
             if (val == 0) continue;
-            if (val < 1 || val > 9) return false;
+            if (val < 1 || val > CombinationGenerator.MAX_DIGIT) return false;
 
             int bit = 1 << val;
             if ((usedMask & bit) != 0) return false;
@@ -78,7 +79,7 @@ public class Run {
         for (Cell c : cellArray) {
             int val = c.value;
             if (val == 0) continue;
-            if (val < 1 || val > 9) return 0;
+            if (val < 1 || val > CombinationGenerator.MAX_DIGIT) return 0;
 
             int bit = 1 << val;
             if ((usedMask & bit) != 0) return 0;
@@ -109,20 +110,21 @@ public class Run {
             int count,
             int skipIdx,
             int availMask,
-            boolean[] dead) {
+            int[] deadStamp,
+            int stamp) {
         if (idx == skipIdx) idx++;
         if (idx == count) return true;
-        if (dead[availMask]) return false;
+        if (deadStamp[availMask] == stamp) return false;
 
         int choices = emptyCells[idx].candidatesMask & availMask;
         while (choices != 0) {
             int bit = choices & -choices;
             choices ^= bit;
-            if (canMatchSkip(emptyCells, idx + 1, count, skipIdx, availMask ^ bit, dead)) {
+            if (canMatchSkip(emptyCells, idx + 1, count, skipIdx, availMask ^ bit, deadStamp, stamp)) {
                 return true;
             }
         }
-        dead[availMask] = true;
+        deadStamp[availMask] = stamp;
         return false;
     }
 
@@ -135,7 +137,8 @@ public class Run {
             int[] outResult,
             Cell[] emptyBuf,
             int[] perCellAllowed,
-            boolean[] dead) {
+            int[] deadStamp,
+            int[] stampRef) {
         int sum = 0;
         int usedMask = 0;
         int emptyCount = 0;
@@ -146,15 +149,19 @@ public class Run {
         for (Cell c : cellArray) {
             int val = c.value;
             if (val == 0) {
+                if (emptyCount >= emptyBuf.length) {
+                    throw new IllegalArgumentException(
+                            "Run has more than " + emptyBuf.length + " empty cells, which exceeds standard Kakuro bounds.");
+                }
                 int m = c.candidatesMask;
-                if (m == 0 || emptyCount >= emptyBuf.length) return false;
+                if (m == 0) return false;
                 emptyBuf[emptyCount++] = c;
                 emptyUnion |= m;
                 sumMin += Integer.numberOfTrailingZeros(m);
                 sumMax += 31 - Integer.numberOfLeadingZeros(m);
                 continue;
             }
-            if (val < 1 || val > 9) return false;
+            if (val < 1 || val > CombinationGenerator.MAX_DIGIT) return false;
 
             int bit = 1 << val;
             if ((usedMask & bit) != 0) return false;
@@ -187,8 +194,17 @@ public class Run {
             if ((comb & usedMask) != 0 || (comb & emptyUnion) != comb) {
                 continue;
             }
-            Arrays.fill(dead, false);
-            if (!canMatchSkip(emptyBuf, 0, emptyCount, -1, comb, dead)) {
+
+            if (emptyCount == 1) {
+                perCellAllowed[0] |= comb;
+                possibleMask |= comb;
+                requiredMask &= comb;
+                feasibleCount++;
+                continue;
+            }
+
+            int stamp = nextStamp(deadStamp, stampRef);
+            if (!canMatchSkip(emptyBuf, 0, emptyCount, -1, comb, deadStamp, stamp)) {
                 continue;
             }
 
@@ -201,8 +217,8 @@ public class Run {
                 while (cand != 0) {
                     int bit = cand & -cand;
                     cand ^= bit;
-                    Arrays.fill(dead, false);
-                    if (canMatchSkip(emptyBuf, 0, emptyCount, i, comb ^ bit, dead)) {
+                    int innerStamp = nextStamp(deadStamp, stampRef);
+                    if (canMatchSkip(emptyBuf, 0, emptyCount, i, comb ^ bit, deadStamp, innerStamp)) {
                         perCellAllowed[i] |= bit;
                     }
                 }
@@ -218,5 +234,15 @@ public class Run {
         outResult[4] = sumMin;
         outResult[5] = sumMax;
         return true;
+    }
+
+    private static int nextStamp(int[] deadStamp, int[] stampRef) {
+        int next = ++stampRef[0];
+        if (next == Integer.MAX_VALUE) {
+            Arrays.fill(deadStamp, 0);
+            stampRef[0] = 1;
+            return 1;
+        }
+        return next;
     }
 }

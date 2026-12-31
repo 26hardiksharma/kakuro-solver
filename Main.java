@@ -1,19 +1,5 @@
-import java.util.ArrayList;
-import java.util.List;
-
 public class Main {
-
-    public static Run createRun(int target, int... values) {
-        List<Cell> cells = new ArrayList<>();
-
-        for (int value : values) {
-            cells.add(new Cell(false, value, 0, 0));
-        }
-
-        return new Run(cells, target);
-    }
     public static void main(String[] args) {
-
         Board board = new Board(7, 7);
         // Top-left black cell
         board.setBlackCell(0, 0, 0, 0);
@@ -40,7 +26,5 @@ public class Main {
         } else {
             System.out.println("No solution exists.");
         }
-            
     }
-
 }
