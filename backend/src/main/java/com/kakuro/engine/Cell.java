@@ -1,13 +1,15 @@
+package com.kakuro.engine;
+
 public class Cell {
     static final int ALL_DIGITS_MASK = 0b1111111110; // Bits 1..9
 
-    boolean isBlack = false;
-    int value = 0;
-    int acrossSum = 0;
-    int downSum = 0;
+    public boolean isBlack = false;
+    public int value = 0;
+    public int acrossSum = 0;
+    public int downSum = 0;
 
-    Run horizontalRun;
-    Run verticalRun;
+    public Run horizontalRun;
+    public Run verticalRun;
 
     public Cell() {
     }

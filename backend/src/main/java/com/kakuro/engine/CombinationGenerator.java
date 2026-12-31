@@ -1,9 +1,11 @@
+package com.kakuro.engine;
+
 import java.util.*;
 
 public class CombinationGenerator {
-    static final int MAX_DIGIT = 9;
-    static final int MAX_SUM = 45;
-    static final int MAX_LENGTH = 9;
+    public static final int MAX_DIGIT = 9;
+    public static final int MAX_SUM = 45;
+    public static final int MAX_LENGTH = 9;
     private static final int[] EMPTY_MASKS = new int[0];
 
     private static final int[][][] COMBINATION_MASKS = new int[MAX_SUM + 1][MAX_LENGTH + 1][];
@@ -33,21 +35,25 @@ public class CombinationGenerator {
 
     /** Precomputes all distinct-digit combination bitmasks for sums 1..45 and lengths 1..9. */
     public static void initialize() {
-        for (int length = 1; length <= MAX_LENGTH; length++) {
-            for (int sum = 1; sum <= MAX_SUM; sum++) {
-                List<Integer> result = new ArrayList<>();
-                generateCombinations(sum, 1, length, 0, result);
+        if (initialized) return;
+        synchronized (CombinationGenerator.class) {
+            if (initialized) return;
+            for (int length = 1; length <= MAX_LENGTH; length++) {
+                for (int sum = 1; sum <= MAX_SUM; sum++) {
+                    List<Integer> result = new ArrayList<>();
+                    generateCombinations(sum, 1, length, 0, result);
 
-                int[] masks = new int[result.size()];
-                for (int i = 0; i < result.size(); i++) {
-                    masks[i] = result.get(i);
+                    int[] masks = new int[result.size()];
+                    for (int i = 0; i < result.size(); i++) {
+                        masks[i] = result.get(i);
+                    }
+
+                    COMBINATION_MASKS[sum][length] = masks;
+                    COMBINATION_LISTS[sum][length] = Collections.unmodifiableList(result);
                 }
-
-                COMBINATION_MASKS[sum][length] = masks;
-                COMBINATION_LISTS[sum][length] = Collections.unmodifiableList(result);
             }
+            initialized = true;
         }
-        initialized = true;
     }
 
     private static void ensureInitialized() {

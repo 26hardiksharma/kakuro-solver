@@ -1,3 +1,5 @@
+package com.kakuro.engine;
+
 import java.util.ArrayList;
 import java.util.List;
 
@@ -27,6 +29,7 @@ public class Board {
     public int getCols() {
         return this.cols;
     }
+
     private void initialize() {
         for (int i = 0; i < rows; i++) {
             for (int j = 0; j < cols; j++) {
@@ -64,7 +67,6 @@ public class Board {
             throw new IndexOutOfBoundsException("Cell (" + row + ", " + col + ") out of bounds.");
         }
         grid[row][col] = new Cell(true, 0, acrossSum, downSum);
-        // Invalidate previously built runs so callers must re-run initializeRuns().
         horizontalRuns = null;
         verticalRuns = null;
     }
@@ -74,8 +76,6 @@ public class Board {
 
         for (int i = 0; i < rows; i++) {
             for (int j = 1; j < cols; j++) {
-
-                // A white cell immediately after a black clue cell
                 if (grid[i][j].isBlack || !grid[i][j - 1].isBlack) {
                     continue;
                 }
@@ -96,29 +96,27 @@ public class Board {
             }
         }
         return runs;
-
     }
+
     public List<Run> getVerticalRuns() {
         List<Run> runs = new ArrayList<>();
-        for(int j = 0;j<cols;j++) {
-            for(int i = 1;i<rows;i++) {
-                if(grid[i][j].isBlack || !grid[i-1][j].isBlack) {
+        for (int j = 0; j < cols; j++) {
+            for (int i = 1; i < rows; i++) {
+                if (grid[i][j].isBlack || !grid[i - 1][j].isBlack) {
                     continue;
                 }
                 List<Cell> cells = new ArrayList<>();
-    
                 int k = i;
-    
-                while(k<rows && !grid[k][j].isBlack) {
+
+                while (k < rows && !grid[k][j].isBlack) {
                     cells.add(grid[k][j]);
                     k++;
                 }
-                int targetSum = grid[i-1][j].downSum;
-                if(!cells.isEmpty()) {
+                int targetSum = grid[i - 1][j].downSum;
+                if (!cells.isEmpty()) {
                     runs.add(new Run(cells, targetSum));
                 }
             }
-
         }
         return runs;
     }
@@ -134,8 +132,8 @@ public class Board {
         horizontalRuns = getHorizontalRuns();
         verticalRuns = getVerticalRuns();
 
-        for(Run run: horizontalRuns) {
-            for(Cell cell : run.getCells()) {
+        for (Run run : horizontalRuns) {
+            for (Cell cell : run.getCells()) {
                 cell.horizontalRun = run;
             }
         }
@@ -174,8 +172,16 @@ public class Board {
                 }
             }
         }
-
         return null;
     }
 
+    public int[][] toValueGrid() {
+        int[][] result = new int[rows][cols];
+        for (int i = 0; i < rows; i++) {
+            for (int j = 0; j < cols; j++) {
+                result[i][j] = grid[i][j].isBlack ? 0 : grid[i][j].value;
+            }
+        }
+        return result;
+    }
 }

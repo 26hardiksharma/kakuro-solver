@@ -1,3 +1,5 @@
+package com.kakuro.engine;
+
 import java.util.*;
 
 public class Run {
