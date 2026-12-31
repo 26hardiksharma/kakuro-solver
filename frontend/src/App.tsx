@@ -130,7 +130,7 @@ export default function App() {
     setElapsedMs(null);
     setNotice({
       kind: 'info',
-      text: 'Click cells to carve clue walls, then set across and down sums on the left.',
+      text: 'Click squares to carve clue walls, then set sums on the right.',
     });
   }
 
@@ -225,7 +225,7 @@ export default function App() {
         setStatusLabel('Solved');
         setNotice({
           kind: 'success',
-          text: `Solved in ${res.elapsedMs.toFixed(1)} ms across ${res.attempts.toLocaleString()} branch attempts.`,
+          text: `Solved in ${res.elapsedMs.toFixed(1)} ms across ${res.attempts.toLocaleString()} attempts.`,
         });
       } else if (res.aborted) {
         setStatusLabel('Limit hit');
@@ -327,8 +327,8 @@ export default function App() {
       setElapsedMs(res.elapsedMs);
       setNotice({
         kind: 'success',
-        text: `Generated a ${res.rows}×${res.cols} ${res.difficulty} board${
-          res.unique ? ' (unique solution)' : ''
+        text: `Generated ${res.rows}×${res.cols} ${res.difficulty} board${
+          res.unique ? ' (unique)' : ''
         } in ${res.elapsedMs.toFixed(0)} ms.`,
       });
     } catch (err) {
@@ -343,42 +343,136 @@ export default function App() {
 
   return (
     <div className="page-shell">
-      <header className="hero">
-        <div>
+      <header className="topbar">
+        <div className="topbar-brand">
+          <h1 className="brand-title">Cross-Sums</h1>
+          <span className="brand-tagline">A quiet desk for Kakuro</span>
+        </div>
+        <div className="topbar-right">
           <span className="eyebrow-pill">
             <span className={`status-dot ${backendStatus}`} />
             {backendStatus === 'online'
-              ? 'Java 21 solver connected'
+              ? 'Solver online'
               : backendStatus === 'waking'
-                ? 'Checking solver backend…'
-                : 'Backend offline — start Spring Boot on :8081'}
+                ? 'Connecting…'
+                : 'Backend offline'}
           </span>
-          <h1 className="hero-title">Cross-Sums</h1>
-          <p className="hero-subtitle">
-            A quiet desk for Kakuro puzzles, backed by a bitmask constraint solver and exact run propagation.
-          </p>
-          <div className="hero-actions">
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={handleSolve}
-              disabled={busy !== null}
-            >
-              {busy === 'solve' ? <Loader2 size={16} className="spin" /> : <Sparkles size={16} />}
-              {busy === 'solve' ? 'Solving…' : 'Solve puzzle'}
-            </button>
-            <a href="#desk" className="btn btn-ghost">
-              Jump to grid
-            </a>
+          <div className="mini-sketch-wrap" aria-hidden="true">
+            <HearthSketch />
           </div>
-        </div>
-        <div className="hero-sketch-wrap">
-          <HearthSketch />
         </div>
       </header>
 
-      <main id="desk" className="workspace">
+      <main className="workspace">
+        <section className="stage">
+          <div className="telemetry-strip">
+            <div className="telemetry-group">
+              <div className="metric">
+                <span className="metric-label">Status</span>
+                <span
+                  className={`metric-value${
+                    statusLabel === 'Solved' || statusLabel === 'Unique'
+                      ? ' sage'
+                      : statusLabel === 'Unsolvable' || statusLabel === 'Error' || statusLabel === 'Limit hit'
+                        ? ' danger'
+                        : ''
+                  }`}
+                >
+                  {statusLabel}
+                </span>
+              </div>
+              <div className="metric">
+                <span className="metric-label">Attempts</span>
+                <span className="metric-value">
+                  {attempts !== null ? attempts.toLocaleString() : '—'}
+                </span>
+              </div>
+              <div className="metric">
+                <span className="metric-label">Time</span>
+                <span className="metric-value">
+                  {elapsedMs !== null ? `${elapsedMs.toFixed(1)} ms` : '—'}
+                </span>
+              </div>
+            </div>
+            <div className="metric">
+              <span className="metric-label">Selected Run</span>
+              <span className="metric-value accent">{activeRunText}</span>
+            </div>
+          </div>
+
+          {notice && (
+            <div className={`notice-banner ${notice.kind}`} role="status">
+              {notice.kind === 'error' ? (
+                <AlertCircle size={15} />
+              ) : notice.kind === 'success' ? (
+                <CheckCircle2 size={15} />
+              ) : (
+                <Sparkles size={15} />
+              )}
+              <span>{notice.text}</span>
+            </div>
+          )}
+
+          <div className="board-frame">
+            <KakuroGrid
+              grid={grid}
+              selected={selected}
+              mode={mode}
+              onSelect={setSelected}
+              onToggleBlack={handleToggleBlack}
+              onSetDigit={handleSetDigit}
+            />
+          </div>
+
+          <div className="stage-footnote">
+            <span>
+              <span className="kbd">↑</span> <span className="kbd">↓</span>{' '}
+              <span className="kbd">←</span> <span className="kbd">→</span> move ·{' '}
+              <span className="kbd">1–9</span> fill · <span className="kbd">Backspace</span> clear
+            </span>
+            <span>
+              {grid.length}×{grid[0].length} · Cream = input, Gold = solved
+            </span>
+          </div>
+        </section>
+
         <aside className="rail">
+          <section className="rail-section">
+            <h2 className="section-label">Actions</h2>
+            <div className="rail-actions">
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={handleSolve}
+                disabled={busy !== null}
+              >
+                {busy === 'solve' ? <Loader2 size={15} className="spin" /> : <Sparkles size={15} />}
+                {busy === 'solve' ? 'Solving…' : 'Solve'}
+              </button>
+              <button
+                type="button"
+                className="btn"
+                onClick={handleCheckUnique}
+                disabled={busy !== null}
+              >
+                {busy === 'unique' ? <Loader2 size={15} className="spin" /> : <CheckCircle2 size={15} />}
+                Check uniqueness
+              </button>
+              <div className="rail-actions-pair">
+                <button type="button" className="btn" onClick={handleClearDigits}>
+                  <Eraser size={14} /> Clear
+                </button>
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => applyBlankSize(grid.length)}
+                >
+                  <RotateCcw size={14} /> Reset
+                </button>
+              </div>
+            </div>
+          </section>
+
           <section className="rail-section">
             <h2 className="section-label">Mode</h2>
             <div className="mode-switch">
@@ -387,28 +481,17 @@ export default function App() {
                 className={`mode-btn${mode === 'play' ? ' active' : ''}`}
                 onClick={() => setMode('play')}
               >
-                <Play size={14} /> Fill
+                <Play size={13} /> Fill
               </button>
               <button
                 type="button"
                 className={`mode-btn${mode === 'design' ? ' active' : ''}`}
                 onClick={() => setMode('design')}
               >
-                <PenTool size={14} /> Clues
+                <PenTool size={13} /> Clues
               </button>
             </div>
-            <p className="mode-hint">
-              {mode === 'play'
-                ? 'Select any open square and type 1–9 to add fixed hints before solving.'
-                : 'Click open squares to toggle clue walls, or select a wall to edit its sums.'}
-            </p>
-          </section>
-
-          {mode === 'design' && selectedCell?.isBlack && (
-            <section className="rail-section">
-              <h2 className="section-label">
-                Clue · ({selected!.row + 1}, {selected!.col + 1})
-              </h2>
+            {mode === 'design' && selectedCell?.isBlack && (
               <div className="clue-editor">
                 <div className="clue-field">
                   <label htmlFor="across-input">Across →</label>
@@ -435,8 +518,8 @@ export default function App() {
                   />
                 </div>
               </div>
-            </section>
-          )}
+            )}
+          </section>
 
           <section className="rail-section">
             <h2 className="section-label">Generate</h2>
@@ -452,7 +535,7 @@ export default function App() {
                 </button>
               ))}
             </div>
-            <div className="size-row" style={{ marginTop: '0.6rem' }}>
+            <div className="size-row" style={{ marginTop: '0.5rem' }}>
               <select
                 className="size-select"
                 value={genSize}
@@ -518,115 +601,7 @@ export default function App() {
               </button>
             </div>
           </section>
-
-          <section className="rail-section">
-            <h2 className="section-label">Actions</h2>
-            <div className="rail-actions">
-              <button
-                type="button"
-                className="btn btn-primary"
-                onClick={handleSolve}
-                disabled={busy !== null}
-              >
-                {busy === 'solve' ? <Loader2 size={15} className="spin" /> : <Sparkles size={15} />}
-                {busy === 'solve' ? 'Solving…' : 'Solve'}
-              </button>
-              <button
-                type="button"
-                className="btn"
-                onClick={handleCheckUnique}
-                disabled={busy !== null}
-              >
-                {busy === 'unique' ? <Loader2 size={15} className="spin" /> : <CheckCircle2 size={15} />}
-                Check uniqueness
-              </button>
-              <div className="rail-actions-pair">
-                <button type="button" className="btn" onClick={handleClearDigits}>
-                  <Eraser size={14} /> Clear
-                </button>
-                <button
-                  type="button"
-                  className="btn"
-                  onClick={() => applyBlankSize(grid.length)}
-                >
-                  <RotateCcw size={14} /> Reset
-                </button>
-              </div>
-            </div>
-          </section>
         </aside>
-
-        <section className="stage">
-          <div className="telemetry-strip">
-            <div className="telemetry-group">
-              <div className="metric">
-                <span className="metric-label">Status</span>
-                <span
-                  className={`metric-value${
-                    statusLabel === 'Solved' || statusLabel === 'Unique'
-                      ? ' sage'
-                      : statusLabel === 'Unsolvable' || statusLabel === 'Error' || statusLabel === 'Limit hit'
-                        ? ' danger'
-                        : ''
-                  }`}
-                >
-                  {statusLabel}
-                </span>
-              </div>
-              <div className="metric">
-                <span className="metric-label">Attempts</span>
-                <span className="metric-value">
-                  {attempts !== null ? attempts.toLocaleString() : '—'}
-                </span>
-              </div>
-              <div className="metric">
-                <span className="metric-label">Time</span>
-                <span className="metric-value">
-                  {elapsedMs !== null ? `${elapsedMs.toFixed(1)} ms` : '—'}
-                </span>
-              </div>
-            </div>
-            <div className="metric">
-              <span className="metric-label">Selected Run</span>
-              <span className="metric-value accent">{activeRunText}</span>
-            </div>
-          </div>
-
-          {notice && (
-            <div className={`notice-banner ${notice.kind}`} role="status">
-              {notice.kind === 'error' ? (
-                <AlertCircle size={16} />
-              ) : notice.kind === 'success' ? (
-                <CheckCircle2 size={16} />
-              ) : (
-                <Sparkles size={16} />
-              )}
-              <span>{notice.text}</span>
-            </div>
-          )}
-
-          <div className="board-frame">
-            <KakuroGrid
-              grid={grid}
-              selected={selected}
-              mode={mode}
-              onSelect={setSelected}
-              onToggleBlack={handleToggleBlack}
-              onSetDigit={handleSetDigit}
-            />
-          </div>
-
-          <div className="stage-footnote">
-            <span>
-              Navigate with <span className="kbd">↑</span> <span className="kbd">↓</span>{' '}
-              <span className="kbd">←</span> <span className="kbd">→</span> · Type{' '}
-              <span className="kbd">1–9</span> to enter · <span className="kbd">Backspace</span> to clear
-            </span>
-            <span>
-              {grid.length}×{grid[0].length} board · Cream = your input, Gold = solved
-            </span>
-          </div>
-        </section>
       </main>
 
       <footer className="footer">
