@@ -1,9 +1,8 @@
 import  java.util.*;
 
 public class CombinationGenerator {
-    private record RunKey(int targetSum,int length){};
 
-    private Map<RunKey,List<Set<Integer>>> combinations = new HashMap<>();
+    private static Map<RunKey,List<Set<Integer>>> combinations = new HashMap<>();
 
     private void generateCombinations(int remainingSum,int start,int remainingCount,Set<Integer> current,List<Set<Integer>> result) {
 
@@ -34,8 +33,8 @@ public class CombinationGenerator {
             }
         }
     }
-    
-    public List<Set<Integer>> getCombinations(int sum, int length) {
+
+    public static List<Set<Integer>> getCombinations(int sum, int length) {
         return combinations.get(new RunKey(sum, length));
     }
 

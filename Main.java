@@ -32,7 +32,7 @@ public class Main {
         CombinationGenerator generator = new CombinationGenerator();
         generator.initialize();
 
-        System.out.println(generator.getCombinations(10, 3));
+        System.out.println(CombinationGenerator.getCombinations(10, 3));
 
     }
 

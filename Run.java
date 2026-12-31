@@ -1,4 +1,4 @@
-import java.util.List;
+import java.util.*;
 
 public class Run {
     private final List<Cell> cells;
@@ -48,6 +48,27 @@ public class Run {
 
         if(filledCells== this.cells.size() && targetSum != sum) return false;
         
-        return true;
+        // ....................................
+
+        int remainingTarget = targetSum-sum;
+        int length = cells.size() - filledCells;
+
+        if(length == 0) return sum == targetSum;
+
+        List<Set<Integer>> sets = CombinationGenerator.getCombinations(remainingTarget, length);
+
+        for(Set<Integer> set: sets) {
+            boolean compatible = true;
+            for(int i: set) {
+                if(seen[i]) {
+                    compatible = false;
+                    break;
+                }
+            }
+            if(compatible) {
+                return true;
+            }
+        }
+        return false;
     }
 }
