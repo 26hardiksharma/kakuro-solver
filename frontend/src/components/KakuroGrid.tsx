@@ -12,11 +12,12 @@ interface KakuroGridProps {
 
 function computeCellSize(rows: number, cols: number): number {
   const maxDim = Math.max(rows, cols);
-  if (maxDim <= 5) return 70;
-  if (maxDim <= 7) return 60;
-  if (maxDim <= 10) return 48;
-  if (maxDim <= 13) return 40;
-  return 34;
+  if (maxDim <= 4) return 76;
+  if (maxDim <= 5) return 68;
+  if (maxDim <= 7) return 54;
+  if (maxDim <= 9) return 44;
+  if (maxDim <= 12) return 35;
+  return 28;
 }
 
 function findRunCells(grid: CellState[][], coord: Coord): { h: Coord[]; v: Coord[] } {

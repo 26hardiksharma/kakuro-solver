@@ -10,13 +10,12 @@ import {
   RotateCcw,
   Sparkles,
 } from 'lucide-react';
-import { checkHealth, checkUniqueness, generatePuzzle, solvePuzzle } from './api';
+import { generatePuzzle, solvePuzzle } from './api';
 import { HearthSketch } from './components/HearthSketch';
 import { KakuroGrid } from './components/KakuroGrid';
 import { PRESET_PUZZLES, createBlankGrid, gridFromPreset } from './presets';
 import type { CellState, Coord, Difficulty, SolveRequest } from './types';
 
-type BackendStatus = 'waking' | 'online' | 'offline';
 type Notice = { kind: 'info' | 'success' | 'error'; text: string };
 
 const SIZE_OPTIONS = [4, 5, 6, 7, 8, 9, 10, 12, 16];
@@ -26,6 +25,14 @@ const DIFFICULTY_DEFAULT_SIZE: Record<Difficulty, number> = {
   medium: 7,
   hard: 9,
 };
+
+function formatTimer(totalSeconds: number): string {
+  const hrs = Math.floor(totalSeconds / 3600);
+  const mins = Math.floor((totalSeconds % 3600) / 60);
+  const secs = totalSeconds % 60;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return hrs > 0 ? `${hrs}:${pad(mins)}:${pad(secs)}` : `${pad(mins)}:${pad(secs)}`;
+}
 
 function toSolveRequest(grid: CellState[][]): SolveRequest {
   const rows = grid.length;
@@ -88,23 +95,29 @@ export default function App() {
   const [genDifficulty, setGenDifficulty] = useState<Difficulty>('medium');
   const [genSize, setGenSize] = useState<number>(7);
 
-  const [backendStatus, setBackendStatus] = useState<BackendStatus>('waking');
-  const [busy, setBusy] = useState<'solve' | 'unique' | 'generate' | null>(null);
+  const [busy, setBusy] = useState<'solve' | 'check' | 'generate' | null>(null);
   const [statusLabel, setStatusLabel] = useState<string>('Ready');
-  const [attempts, setAttempts] = useState<number | null>(null);
-  const [elapsedMs, setElapsedMs] = useState<number | null>(null);
+  const [quizAttempts, setQuizAttempts] = useState<number>(0);
+  const [secondsElapsed, setSecondsElapsed] = useState<number>(0);
+  const [timerRunning, setTimerRunning] = useState<boolean>(true);
   const [notice, setNotice] = useState<Notice | null>(null);
 
   useEffect(() => {
-    const controller = new AbortController();
-    checkHealth(controller.signal).then((ok) => {
-      setBackendStatus(ok ? 'online' : 'offline');
-    });
-    return () => controller.abort();
-  }, []);
+    if (!timerRunning) return;
+    const id = window.setInterval(() => {
+      setSecondsElapsed((s) => s + 1);
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [timerRunning]);
 
   const selectedCell = selected ? grid[selected.row]?.[selected.col] ?? null : null;
   const activeRunText = useMemo(() => getActiveRunSummary(grid, selected), [grid, selected]);
+
+  function resetQuizStats(running = true) {
+    setQuizAttempts(0);
+    setSecondsElapsed(0);
+    setTimerRunning(running);
+  }
 
   function loadPreset(id: string) {
     const preset = PRESET_PUZZLES.find((p) => p.id === id);
@@ -113,9 +126,9 @@ export default function App() {
     setGrid(gridFromPreset(preset));
     setCustomSize(preset.rows);
     setSelected({ row: 1, col: 1 });
+    setMode('play');
     setStatusLabel('Ready');
-    setAttempts(null);
-    setElapsedMs(null);
+    resetQuizStats(true);
     setNotice(null);
   }
 
@@ -126,8 +139,7 @@ export default function App() {
     setSelected({ row: 0, col: 1 });
     setMode('design');
     setStatusLabel('Drafting');
-    setAttempts(null);
-    setElapsedMs(null);
+    resetQuizStats(false);
     setNotice({
       kind: 'info',
       text: 'Click squares to carve clue walls, then set sums on the right.',
@@ -135,6 +147,7 @@ export default function App() {
   }
 
   function handleSetDigit(coord: Coord, value: number) {
+    const current = grid[coord.row]?.[coord.col]?.value ?? 0;
     setGrid((prev) =>
       prev.map((row, r) =>
         r === coord.row
@@ -146,7 +159,11 @@ export default function App() {
           : row
       )
     );
-    setStatusLabel('Editing');
+    if (value !== 0 && value !== current) {
+      setQuizAttempts((n) => n + 1);
+      if (!timerRunning) setTimerRunning(true);
+    }
+    setStatusLabel('In progress');
   }
 
   function handleToggleBlack(coord: Coord) {
@@ -196,8 +213,7 @@ export default function App() {
       )
     );
     setStatusLabel('Cleared');
-    setAttempts(null);
-    setElapsedMs(null);
+    resetQuizStats(true);
     setNotice(null);
   }
 
@@ -206,9 +222,6 @@ export default function App() {
     setNotice(null);
     try {
       const res = await solvePuzzle(toSolveRequest(grid));
-      setBackendStatus('online');
-      setAttempts(res.attempts);
-      setElapsedMs(res.elapsedMs);
 
       if (res.solved && res.grid) {
         const solvedGrid = res.grid;
@@ -222,10 +235,11 @@ export default function App() {
             })
           )
         );
+        setTimerRunning(false);
         setStatusLabel('Solved');
         setNotice({
           kind: 'success',
-          text: `Solved in ${res.elapsedMs.toFixed(1)} ms across ${res.attempts.toLocaleString()} attempts.`,
+          text: `Solved in ${res.elapsedMs.toFixed(1)} ms.`,
         });
       } else if (res.aborted) {
         setStatusLabel('Limit hit');
@@ -242,7 +256,6 @@ export default function App() {
       }
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Unable to reach solver API.';
-      if (message.toLowerCase().includes('fetch')) setBackendStatus('offline');
       setStatusLabel('Error');
       setNotice({ kind: 'error', text: message });
     } finally {
@@ -250,29 +263,30 @@ export default function App() {
     }
   }
 
-  async function handleCheckUnique() {
-    setBusy('unique');
+  async function handleCheckProgress() {
+    setBusy('check');
+    setQuizAttempts((n) => n + 1);
     setNotice(null);
     try {
-      const res = await checkUniqueness(toSolveRequest(grid));
-      setBackendStatus('online');
-      setAttempts(res.attempts);
-      setElapsedMs(res.elapsedMs);
+      const res = await solvePuzzle(toSolveRequest(grid));
 
-      if (res.solutionsFound === 0) {
-        setStatusLabel('Unsolvable');
-        setNotice({ kind: 'error', text: 'Zero solutions satisfy these clues.' });
-      } else if (res.unique) {
-        setStatusLabel('Unique');
+      if (res.solved) {
+        setStatusLabel('Valid path');
         setNotice({
           kind: 'success',
-          text: `Confirmed unique solution (${res.elapsedMs.toFixed(1)} ms).`,
+          text: `On track — a valid solution exists with your current digits (${res.elapsedMs.toFixed(1)} ms).`,
+        });
+      } else if (res.aborted) {
+        setStatusLabel('Limit hit');
+        setNotice({
+          kind: 'error',
+          text: res.message ?? 'Could not confirm within the attempt limit.',
         });
       } else {
-        setStatusLabel('Multiple');
+        setStatusLabel('Dead end');
         setNotice({
-          kind: 'info',
-          text: `Found at least ${res.solutionsFound} distinct solutions (${res.elapsedMs.toFixed(1)} ms).`,
+          kind: 'error',
+          text: 'No valid solution exists with your current digits.',
         });
       }
     } catch (err) {
@@ -298,7 +312,6 @@ export default function App() {
         cols: genSize,
         difficulty: genDifficulty,
       });
-      setBackendStatus('online');
       const generatedGrid: CellState[][] = Array.from({ length: res.rows }, () =>
         Array.from({ length: res.cols }, () => ({
           isBlack: false,
@@ -322,18 +335,16 @@ export default function App() {
       setCustomSize(res.rows);
       setMode('play');
       setSelected({ row: 1, col: 1 });
-      setStatusLabel(res.unique ? 'Unique' : 'Generated');
-      setAttempts(null);
-      setElapsedMs(res.elapsedMs);
+      setStatusLabel('Ready');
+      resetQuizStats(true);
       setNotice({
         kind: 'success',
         text: `Generated ${res.rows}×${res.cols} ${res.difficulty} board${
           res.unique ? ' (unique)' : ''
-        } in ${res.elapsedMs.toFixed(0)} ms.`,
+        }.`,
       });
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Unable to reach solver API.';
-      if (message.toLowerCase().includes('fetch')) setBackendStatus('offline');
       setStatusLabel('Error');
       setNotice({ kind: 'error', text: message });
     } finally {
@@ -348,18 +359,8 @@ export default function App() {
           <h1 className="brand-title">Cross-Sums</h1>
           <span className="brand-tagline">A quiet desk for Kakuro</span>
         </div>
-        <div className="topbar-right">
-          <span className="eyebrow-pill">
-            <span className={`status-dot ${backendStatus}`} />
-            {backendStatus === 'online'
-              ? 'Solver online'
-              : backendStatus === 'waking'
-                ? 'Connecting…'
-                : 'Backend offline'}
-          </span>
-          <div className="mini-sketch-wrap" aria-hidden="true">
-            <HearthSketch />
-          </div>
+        <div className="mini-sketch-wrap" aria-hidden="true">
+          <HearthSketch />
         </div>
       </header>
 
@@ -371,9 +372,12 @@ export default function App() {
                 <span className="metric-label">Status</span>
                 <span
                   className={`metric-value${
-                    statusLabel === 'Solved' || statusLabel === 'Unique'
+                    statusLabel === 'Solved' || statusLabel === 'Valid path'
                       ? ' sage'
-                      : statusLabel === 'Unsolvable' || statusLabel === 'Error' || statusLabel === 'Limit hit'
+                      : statusLabel === 'Unsolvable' ||
+                          statusLabel === 'Dead end' ||
+                          statusLabel === 'Error' ||
+                          statusLabel === 'Limit hit'
                         ? ' danger'
                         : ''
                   }`}
@@ -382,16 +386,12 @@ export default function App() {
                 </span>
               </div>
               <div className="metric">
-                <span className="metric-label">Attempts</span>
-                <span className="metric-value">
-                  {attempts !== null ? attempts.toLocaleString() : '—'}
-                </span>
+                <span className="metric-label">Time</span>
+                <span className="metric-value">{formatTimer(secondsElapsed)}</span>
               </div>
               <div className="metric">
-                <span className="metric-label">Time</span>
-                <span className="metric-value">
-                  {elapsedMs !== null ? `${elapsedMs.toFixed(1)} ms` : '—'}
-                </span>
+                <span className="metric-label">Attempts</span>
+                <span className="metric-value">{quizAttempts}</span>
               </div>
             </div>
             <div className="metric">
@@ -403,11 +403,11 @@ export default function App() {
           {notice && (
             <div className={`notice-banner ${notice.kind}`} role="status">
               {notice.kind === 'error' ? (
-                <AlertCircle size={15} />
+                <AlertCircle size={14} />
               ) : notice.kind === 'success' ? (
-                <CheckCircle2 size={15} />
+                <CheckCircle2 size={14} />
               ) : (
-                <Sparkles size={15} />
+                <Sparkles size={14} />
               )}
               <span>{notice.text}</span>
             </div>
@@ -431,7 +431,7 @@ export default function App() {
               <span className="kbd">1–9</span> fill · <span className="kbd">Backspace</span> clear
             </span>
             <span>
-              {grid.length}×{grid[0].length} · Cream = input, Gold = solved
+              {grid.length}×{grid[0].length} · Cream = your input, Gold = solved
             </span>
           </div>
         </section>
@@ -446,28 +446,28 @@ export default function App() {
                 onClick={handleSolve}
                 disabled={busy !== null}
               >
-                {busy === 'solve' ? <Loader2 size={15} className="spin" /> : <Sparkles size={15} />}
+                {busy === 'solve' ? <Loader2 size={14} className="spin" /> : <Sparkles size={14} />}
                 {busy === 'solve' ? 'Solving…' : 'Solve'}
               </button>
               <button
                 type="button"
                 className="btn"
-                onClick={handleCheckUnique}
+                onClick={handleCheckProgress}
                 disabled={busy !== null}
               >
-                {busy === 'unique' ? <Loader2 size={15} className="spin" /> : <CheckCircle2 size={15} />}
-                Check uniqueness
+                {busy === 'check' ? <Loader2 size={14} className="spin" /> : <CheckCircle2 size={14} />}
+                {busy === 'check' ? 'Checking…' : 'Check progress'}
               </button>
               <div className="rail-actions-pair">
                 <button type="button" className="btn" onClick={handleClearDigits}>
-                  <Eraser size={14} /> Clear
+                  <Eraser size={13} /> Clear
                 </button>
                 <button
                   type="button"
                   className="btn"
                   onClick={() => applyBlankSize(grid.length)}
                 >
-                  <RotateCcw size={14} /> Reset
+                  <RotateCcw size={13} /> Reset
                 </button>
               </div>
             </div>
@@ -481,14 +481,14 @@ export default function App() {
                 className={`mode-btn${mode === 'play' ? ' active' : ''}`}
                 onClick={() => setMode('play')}
               >
-                <Play size={13} /> Fill
+                <Play size={12} /> Fill
               </button>
               <button
                 type="button"
                 className={`mode-btn${mode === 'design' ? ' active' : ''}`}
                 onClick={() => setMode('design')}
               >
-                <PenTool size={13} /> Clues
+                <PenTool size={12} /> Clues
               </button>
             </div>
             {mode === 'design' && selectedCell?.isBlack && (
@@ -535,7 +535,7 @@ export default function App() {
                 </button>
               ))}
             </div>
-            <div className="size-row" style={{ marginTop: '0.5rem' }}>
+            <div className="size-row" style={{ marginTop: '0.4rem' }}>
               <select
                 className="size-select"
                 value={genSize}
@@ -554,7 +554,7 @@ export default function App() {
                 onClick={handleGenerate}
                 disabled={busy !== null}
               >
-                {busy === 'generate' ? <Loader2 size={14} className="spin" /> : <Dices size={14} />}
+                {busy === 'generate' ? <Loader2 size={13} className="spin" /> : <Dices size={13} />}
                 {busy === 'generate' ? 'Making…' : 'New'}
               </button>
             </div>
@@ -603,11 +603,6 @@ export default function App() {
           </section>
         </aside>
       </main>
-
-      <footer className="footer">
-        <span>Cross-Sums · Bitmask MRV Kakuro Engine</span>
-        <span>Spring Boot on Render · Vite + React on Vercel</span>
-      </footer>
     </div>
   );
 }
