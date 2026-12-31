@@ -234,4 +234,38 @@ class KakuroEngineTest {
             }
         }
     }
+
+    @Test
+    void generatesSolvableBoardsForAllDifficulties() {
+        KakuroGenerator generator = new KakuroGenerator(new java.util.Random(42L));
+
+        for (KakuroGenerator.Difficulty diff : KakuroGenerator.Difficulty.values()) {
+            KakuroGenerator.GeneratedPuzzle puzzle =
+                    generator.generate(diff.defaultSize, diff.defaultSize, diff);
+            Board board = puzzle.board();
+            assertEquals(diff.defaultSize, board.getRows());
+            assertEquals(diff.defaultSize, board.getCols());
+
+            // Board should be cleared (all white cells empty) and solvable
+            for (int r = 0; r < board.getRows(); r++) {
+                for (int c = 0; c < board.getCols(); c++) {
+                    if (!board.getCell(r, c).isBlack) {
+                        assertEquals(0, board.getCell(r, c).value);
+                    }
+                }
+            }
+            for (Run run : board.getAllRuns()) {
+                assertTrue(run.getCells().size() >= 2 && run.getCells().size() <= 9);
+            }
+
+            Solver solver = new Solver(board);
+            assertTrue(solver.solveMRV(200_000L), "Generated " + diff + " board should be solvable");
+            assertValidSolution(board);
+        }
+
+        assertThrows(IllegalArgumentException.class,
+                () -> generator.generate(2, 2, KakuroGenerator.Difficulty.EASY));
+        assertThrows(IllegalArgumentException.class,
+                () -> generator.generate(15, 15, KakuroGenerator.Difficulty.HARD));
+    }
 }

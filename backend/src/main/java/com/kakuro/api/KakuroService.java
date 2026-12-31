@@ -4,8 +4,13 @@ import com.kakuro.api.dto.*;
 import com.kakuro.engine.Board;
 import com.kakuro.engine.Cell;
 import com.kakuro.engine.CombinationGenerator;
+import com.kakuro.engine.KakuroGenerator;
 import com.kakuro.engine.Solver;
 import org.springframework.stereotype.Service;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
 
 @Service
 public class KakuroService {
@@ -52,6 +57,48 @@ public class KakuroService {
         double elapsedMs = (System.nanoTime() - start) / 1_000_000.0;
 
         return new UniqueCheckResponse(count, count == 1, solver.getAttempts(), elapsedMs);
+    }
+
+    public GenerateResponse generate(GenerateRequest request) {
+        KakuroGenerator.Difficulty difficulty = parseDifficulty(request == null ? null : request.difficulty());
+        int rows = (request == null || request.rows() == null) ? difficulty.defaultSize : request.rows();
+        int cols = (request == null || request.cols() == null) ? difficulty.defaultSize : request.cols();
+
+        long start = System.nanoTime();
+        KakuroGenerator.GeneratedPuzzle generated = new KakuroGenerator().generate(rows, cols, difficulty);
+        double elapsedMs = (System.nanoTime() - start) / 1_000_000.0;
+
+        Board board = generated.board();
+        List<BlackCellInput> blackCells = new ArrayList<>();
+        for (int r = 0; r < board.getRows(); r++) {
+            for (int c = 0; c < board.getCols(); c++) {
+                Cell cell = board.getCell(r, c);
+                if (cell.isBlack) {
+                    blackCells.add(new BlackCellInput(r, c, cell.acrossSum, cell.downSum));
+                }
+            }
+        }
+
+        return new GenerateResponse(
+                board.getRows(),
+                board.getCols(),
+                difficulty.name().toLowerCase(Locale.ROOT),
+                generated.unique(),
+                blackCells,
+                elapsedMs);
+    }
+
+    private KakuroGenerator.Difficulty parseDifficulty(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return KakuroGenerator.Difficulty.MEDIUM;
+        }
+        return switch (raw.trim().toLowerCase(Locale.ROOT)) {
+            case "easy" -> KakuroGenerator.Difficulty.EASY;
+            case "medium" -> KakuroGenerator.Difficulty.MEDIUM;
+            case "hard" -> KakuroGenerator.Difficulty.HARD;
+            default -> throw new IllegalArgumentException(
+                    "Invalid difficulty '" + raw + "'. Use easy, medium, or hard.");
+        };
     }
 
     private Board buildBoard(SolveRequest request) {

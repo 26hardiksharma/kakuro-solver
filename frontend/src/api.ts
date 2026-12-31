@@ -1,4 +1,10 @@
-import type { SolveRequest, SolveResponse, UniqueCheckResponse } from './types';
+import type {
+  GenerateRequest,
+  GenerateResponse,
+  SolveRequest,
+  SolveResponse,
+  UniqueCheckResponse,
+} from './types';
 
 const API_BASE = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/+$/, '') || '';
 
@@ -42,4 +48,13 @@ export async function checkUniqueness(request: SolveRequest): Promise<UniqueChec
     body: JSON.stringify(request),
   });
   return parseJsonOrThrow<UniqueCheckResponse>(res);
+}
+
+export async function generatePuzzle(request: GenerateRequest): Promise<GenerateResponse> {
+  const res = await fetch(apiUrl('/api/generate'), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(request),
+  });
+  return parseJsonOrThrow<GenerateResponse>(res);
 }

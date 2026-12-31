@@ -56,3 +56,20 @@ export interface PresetPuzzle {
   cols: number;
   blackCells: BlackCellInput[];
 }
+
+export type Difficulty = 'easy' | 'medium' | 'hard';
+
+export interface GenerateRequest {
+  rows: number;
+  cols: number;
+  difficulty: Difficulty;
+}
+
+export interface GenerateResponse {
+  rows: number;
+  cols: number;
+  difficulty: Difficulty;
+  unique: boolean;
+  blackCells: BlackCellInput[];
+  elapsedMs: number;
+}

@@ -92,4 +92,22 @@ class KakuroControllerTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.error").exists());
     }
+
+    @Test
+    void generatesPuzzleAndRejectsInvalidDifficulty() throws Exception {
+        mockMvc.perform(post("/api/generate")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"rows\": 5, \"cols\": 5, \"difficulty\": \"easy\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.rows").value(5))
+                .andExpect(jsonPath("$.cols").value(5))
+                .andExpect(jsonPath("$.difficulty").value("easy"))
+                .andExpect(jsonPath("$.blackCells").isArray());
+
+        mockMvc.perform(post("/api/generate")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"difficulty\": \"impossible\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").exists());
+    }
 }

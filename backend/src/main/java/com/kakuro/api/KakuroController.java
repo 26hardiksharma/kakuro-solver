@@ -1,5 +1,7 @@
 package com.kakuro.api;
 
+import com.kakuro.api.dto.GenerateRequest;
+import com.kakuro.api.dto.GenerateResponse;
 import com.kakuro.api.dto.SolveRequest;
 import com.kakuro.api.dto.SolveResponse;
 import com.kakuro.api.dto.UniqueCheckResponse;
@@ -30,6 +32,11 @@ public class KakuroController {
     @PostMapping("/check-unique")
     public UniqueCheckResponse checkUnique(@RequestBody SolveRequest request) {
         return kakuroService.checkUnique(request);
+    }
+
+    @PostMapping("/generate")
+    public GenerateResponse generate(@RequestBody(required = false) GenerateRequest request) {
+        return kakuroService.generate(request);
     }
 
     @ExceptionHandler({IllegalArgumentException.class, IllegalStateException.class, IndexOutOfBoundsException.class})

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
+  Dices,
   Eraser,
   Loader2,
   PenTool,
@@ -9,16 +10,22 @@ import {
   RotateCcw,
   Sparkles,
 } from 'lucide-react';
-import { checkHealth, checkUniqueness, solvePuzzle } from './api';
+import { checkHealth, checkUniqueness, generatePuzzle, solvePuzzle } from './api';
 import { HearthSketch } from './components/HearthSketch';
 import { KakuroGrid } from './components/KakuroGrid';
 import { PRESET_PUZZLES, createBlankGrid, gridFromPreset } from './presets';
-import type { CellState, Coord, SolveRequest } from './types';
+import type { CellState, Coord, Difficulty, SolveRequest } from './types';
 
 type BackendStatus = 'waking' | 'online' | 'offline';
 type Notice = { kind: 'info' | 'success' | 'error'; text: string };
 
 const SIZE_OPTIONS = [4, 5, 6, 7, 8, 9, 10, 12, 16];
+const GEN_SIZE_OPTIONS = [4, 5, 6, 7, 8, 9, 10, 12];
+const DIFFICULTY_DEFAULT_SIZE: Record<Difficulty, number> = {
+  easy: 5,
+  medium: 7,
+  hard: 9,
+};
 
 function toSolveRequest(grid: CellState[][]): SolveRequest {
   const rows = grid.length;
@@ -78,9 +85,11 @@ export default function App() {
   const [selected, setSelected] = useState<Coord | null>({ row: 1, col: 1 });
   const [mode, setMode] = useState<'play' | 'design'>('play');
   const [customSize, setCustomSize] = useState<number>(initialPreset.rows);
+  const [genDifficulty, setGenDifficulty] = useState<Difficulty>('medium');
+  const [genSize, setGenSize] = useState<number>(7);
 
   const [backendStatus, setBackendStatus] = useState<BackendStatus>('waking');
-  const [busy, setBusy] = useState<'solve' | 'unique' | null>(null);
+  const [busy, setBusy] = useState<'solve' | 'unique' | 'generate' | null>(null);
   const [statusLabel, setStatusLabel] = useState<string>('Ready');
   const [attempts, setAttempts] = useState<number | null>(null);
   const [elapsedMs, setElapsedMs] = useState<number | null>(null);
@@ -275,6 +284,63 @@ export default function App() {
     }
   }
 
+  function handleSelectDifficulty(next: Difficulty) {
+    setGenDifficulty(next);
+    setGenSize(DIFFICULTY_DEFAULT_SIZE[next]);
+  }
+
+  async function handleGenerate() {
+    setBusy('generate');
+    setNotice(null);
+    try {
+      const res = await generatePuzzle({
+        rows: genSize,
+        cols: genSize,
+        difficulty: genDifficulty,
+      });
+      setBackendStatus('online');
+      const generatedGrid: CellState[][] = Array.from({ length: res.rows }, () =>
+        Array.from({ length: res.cols }, () => ({
+          isBlack: false,
+          acrossSum: 0,
+          downSum: 0,
+          value: 0,
+          source: 'empty' as const,
+        }))
+      );
+      for (const b of res.blackCells) {
+        generatedGrid[b.row][b.col] = {
+          isBlack: true,
+          acrossSum: b.acrossSum,
+          downSum: b.downSum,
+          value: 0,
+          source: 'empty',
+        };
+      }
+      setActivePresetId(null);
+      setGrid(generatedGrid);
+      setCustomSize(res.rows);
+      setMode('play');
+      setSelected({ row: 1, col: 1 });
+      setStatusLabel(res.unique ? 'Unique' : 'Generated');
+      setAttempts(null);
+      setElapsedMs(res.elapsedMs);
+      setNotice({
+        kind: 'success',
+        text: `Generated a ${res.rows}×${res.cols} ${res.difficulty} board${
+          res.unique ? ' (unique solution)' : ''
+        } in ${res.elapsedMs.toFixed(0)} ms.`,
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Unable to reach solver API.';
+      if (message.toLowerCase().includes('fetch')) setBackendStatus('offline');
+      setStatusLabel('Error');
+      setNotice({ kind: 'error', text: message });
+    } finally {
+      setBusy(null);
+    }
+  }
+
   return (
     <div className="page-shell">
       <header className="hero">
@@ -371,6 +437,45 @@ export default function App() {
               </div>
             </section>
           )}
+
+          <section className="rail-section">
+            <h2 className="section-label">Generate</h2>
+            <div className="difficulty-switch">
+              {(['easy', 'medium', 'hard'] as Difficulty[]).map((level) => (
+                <button
+                  key={level}
+                  type="button"
+                  className={`mode-btn${genDifficulty === level ? ' active' : ''}`}
+                  onClick={() => handleSelectDifficulty(level)}
+                >
+                  {level.charAt(0).toUpperCase() + level.slice(1)}
+                </button>
+              ))}
+            </div>
+            <div className="size-row" style={{ marginTop: '0.6rem' }}>
+              <select
+                className="size-select"
+                value={genSize}
+                onChange={(e) => setGenSize(Number(e.target.value))}
+                aria-label="Generated grid size"
+              >
+                {GEN_SIZE_OPTIONS.map((n) => (
+                  <option key={n} value={n}>
+                    {n} × {n}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                className="btn"
+                onClick={handleGenerate}
+                disabled={busy !== null}
+              >
+                {busy === 'generate' ? <Loader2 size={14} className="spin" /> : <Dices size={14} />}
+                {busy === 'generate' ? 'Making…' : 'New'}
+              </button>
+            </div>
+          </section>
 
           <section className="rail-section">
             <h2 className="section-label">Studies</h2>
