@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
@@ -24,8 +24,8 @@ import {
   isBoardSolved,
   type RunSummary,
 } from './kakuroUtils';
-import { PRESET_PUZZLES, createBlankGrid, gridFromPreset } from './presets';
-import type { CellState, Coord, Difficulty, SolveRequest } from './types';
+import { PRESET_PUZZLES, STUDY_SPECS, createBlankGrid, gridFromPreset } from './presets';
+import type { CellState, Coord, Difficulty, GenerateResponse, SolveRequest } from './types';
 
 type Notice = { kind: 'info' | 'success' | 'error'; text: string };
 
@@ -101,9 +101,35 @@ function formatRunCombos(run: RunSummary | null): { label: string; text: string 
   };
 }
 
+function gridFromGenerated(res: GenerateResponse): CellState[][] {
+  const generatedGrid: CellState[][] = Array.from({ length: res.rows }, () =>
+    Array.from({ length: res.cols }, () => ({
+      isBlack: false,
+      acrossSum: 0,
+      downSum: 0,
+      value: 0,
+      source: 'empty' as const,
+      notes: 0,
+    }))
+  );
+  for (const b of res.blackCells) {
+    generatedGrid[b.row][b.col] = {
+      isBlack: true,
+      acrossSum: b.acrossSum,
+      downSum: b.downSum,
+      value: 0,
+      source: 'empty',
+      notes: 0,
+    };
+  }
+  return generatedGrid;
+}
+
 export default function App() {
-  const initialPreset = PRESET_PUZZLES[2]; // Night Folio 7x7
-  const [activePresetId, setActivePresetId] = useState<string | null>(initialPreset.id);
+  const initialPreset = PRESET_PUZZLES[2]; // Night Folio 7x7 fallback while fresh board loads
+  const userTouchedRef = useRef(false);
+  const [activePresetId, setActivePresetId] = useState<string | null>('studio-7');
+  const [loadingStudyId, setLoadingStudyId] = useState<string | null>(null);
   const [grid, setGrid] = useState<CellState[][]>(() => gridFromPreset(initialPreset));
   const [past, setPast] = useState<CellState[][][]>([]);
   const [future, setFuture] = useState<CellState[][][]>([]);
@@ -127,6 +153,29 @@ export default function App() {
     }, 1000);
     return () => window.clearInterval(id);
   }, [timerRunning]);
+
+  // Fetch a fresh Night Folio (7x7 medium) board on every page visit.
+  useEffect(() => {
+    let cancelled = false;
+    generatePuzzle({ rows: 7, cols: 7, difficulty: 'medium' })
+      .then((res) => {
+        if (cancelled || userTouchedRef.current) return;
+        setActivePresetId('studio-7');
+        setGrid(gridFromGenerated(res));
+        clearHistory();
+        setCustomSize(res.rows);
+        setSelected({ row: 1, col: 1 });
+        setMode('play');
+        setStatusLabel('Ready');
+        resetQuizStats(true);
+      })
+      .catch(() => {
+        // Keep the fallback preset silently if the backend is waking or unreachable.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // Global Undo / Redo shortcuts (Ctrl+Z, Ctrl+Y, Ctrl+Shift+Z)
   useEffect(() => {
@@ -215,21 +264,57 @@ export default function App() {
     return false;
   }
 
-  function loadPreset(id: string) {
-    const preset = PRESET_PUZZLES.find((p) => p.id === id);
-    if (!preset) return;
-    setActivePresetId(preset.id);
-    setGrid(gridFromPreset(preset));
-    clearHistory();
-    setCustomSize(preset.rows);
-    setSelected({ row: 1, col: 1 });
-    setMode('play');
-    setStatusLabel('Ready');
-    resetQuizStats(true);
+  async function loadStudy(id: string) {
+    const spec = STUDY_SPECS.find((s) => s.id === id);
+    if (!spec) return;
+    userTouchedRef.current = true;
+    setLoadingStudyId(id);
+    setBusy('generate');
     setNotice(null);
+    try {
+      const res = await generatePuzzle({
+        rows: spec.rows,
+        cols: spec.cols,
+        difficulty: spec.difficulty,
+      });
+      setActivePresetId(spec.id);
+      setGrid(gridFromGenerated(res));
+      clearHistory();
+      setCustomSize(res.rows);
+      setSelected({ row: 1, col: 1 });
+      setMode('play');
+      setStatusLabel('Ready');
+      resetQuizStats(true);
+      setNotice({
+        kind: 'success',
+        text: `Fresh ${spec.name} (${res.rows}×${res.cols} ${res.difficulty}${
+          res.unique ? ', unique' : ''
+        }).`,
+      });
+    } catch (err) {
+      const fallback = PRESET_PUZZLES.find((p) => p.id === id);
+      if (fallback) {
+        setActivePresetId(fallback.id);
+        setGrid(gridFromPreset(fallback));
+        clearHistory();
+        setCustomSize(fallback.rows);
+        setSelected({ row: 1, col: 1 });
+        setMode('play');
+        setStatusLabel('Ready');
+        resetQuizStats(true);
+      } else {
+        const message = err instanceof Error ? err.message : 'Unable to generate study.';
+        setStatusLabel('Error');
+        setNotice({ kind: 'error', text: message });
+      }
+    } finally {
+      setLoadingStudyId(null);
+      setBusy(null);
+    }
   }
 
   function applyBlankSize(size: number) {
+    userTouchedRef.current = true;
     setCustomSize(size);
     setActivePresetId(null);
     setGrid(createBlankGrid(size, size));
@@ -245,6 +330,7 @@ export default function App() {
   }
 
   function handleSetDigit(coord: Coord, value: number) {
+    userTouchedRef.current = true;
     const current = grid[coord.row]?.[coord.col]?.value ?? 0;
     const nextGrid = grid.map((row, r) =>
       r === coord.row
@@ -339,6 +425,7 @@ export default function App() {
   }
 
   async function handleSolve() {
+    userTouchedRef.current = true;
     setBusy('solve');
     setNotice(null);
     try {
@@ -491,6 +578,7 @@ export default function App() {
   }
 
   async function handleGenerate() {
+    userTouchedRef.current = true;
     setBusy('generate');
     setNotice(null);
     try {
@@ -499,28 +587,8 @@ export default function App() {
         cols: genSize,
         difficulty: genDifficulty,
       });
-      const generatedGrid: CellState[][] = Array.from({ length: res.rows }, () =>
-        Array.from({ length: res.cols }, () => ({
-          isBlack: false,
-          acrossSum: 0,
-          downSum: 0,
-          value: 0,
-          source: 'empty' as const,
-          notes: 0,
-        }))
-      );
-      for (const b of res.blackCells) {
-        generatedGrid[b.row][b.col] = {
-          isBlack: true,
-          acrossSum: b.acrossSum,
-          downSum: b.downSum,
-          value: 0,
-          source: 'empty',
-          notes: 0,
-        };
-      }
       setActivePresetId(null);
-      setGrid(generatedGrid);
+      setGrid(gridFromGenerated(res));
       clearHistory();
       setCustomSize(res.rows);
       setMode('play');
@@ -807,15 +875,22 @@ export default function App() {
           <section className="rail-section">
             <h2 className="section-label">Studies</h2>
             <div className="preset-list">
-              {PRESET_PUZZLES.map((preset) => (
+              {STUDY_SPECS.map((study) => (
                 <button
-                  key={preset.id}
+                  key={study.id}
                   type="button"
-                  className={`preset-item${activePresetId === preset.id ? ' active' : ''}`}
-                  onClick={() => loadPreset(preset.id)}
+                  className={`preset-item${activePresetId === study.id ? ' active' : ''}`}
+                  onClick={() => loadStudy(study.id)}
+                  disabled={busy !== null}
                 >
-                  <span className="preset-name">{preset.name}</span>
-                  <span className="preset-meta">{preset.subtitle}</span>
+                  <span className="preset-name">{study.name}</span>
+                  <span className="preset-meta">
+                    {loadingStudyId === study.id ? (
+                      <Loader2 size={12} className="spin" />
+                    ) : (
+                      study.subtitle
+                    )}
+                  </span>
                 </button>
               ))}
             </div>

@@ -57,6 +57,23 @@ function buildLarge16(): PresetPuzzle {
   };
 }
 
+export interface StudySpec {
+  id: string;
+  name: string;
+  subtitle: string;
+  rows: number;
+  cols: number;
+  difficulty: 'easy' | 'medium' | 'hard';
+}
+
+export const STUDY_SPECS: StudySpec[] = [
+  { id: 'parlor-4', name: 'Parlor Study', subtitle: '4×4 · Easy', rows: 4, cols: 4, difficulty: 'easy' },
+  { id: 'candle-5', name: 'Candlelight', subtitle: '5×5 · Easy', rows: 5, cols: 5, difficulty: 'easy' },
+  { id: 'studio-7', name: 'Night Folio', subtitle: '7×7 · Med', rows: 7, cols: 7, difficulty: 'medium' },
+  { id: 'open-9', name: 'Open Ledger', subtitle: '9×9 · Hard', rows: 9, cols: 9, difficulty: 'hard' },
+  { id: 'grand-12', name: 'Grand Study', subtitle: '12×12 · Hard', rows: 12, cols: 12, difficulty: 'hard' },
+];
+
 export const PRESET_PUZZLES: PresetPuzzle[] = [
   {
     id: 'parlor-4',
