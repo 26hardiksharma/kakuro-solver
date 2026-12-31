@@ -30,17 +30,18 @@ public class Run {
         
         int sum = 0;
         int filledCells = 0;
-        boolean[] seen = new boolean[10];
+        int usedMask = 0;
 
         for(Cell c: cells) {
             int val= c.value;
             if(val == 0) continue;
             if (val < 0 || val > 9) return false;
 
-            if(seen[val]) return false;
-
+            int bit = 1 << val;
             sum += val;
-            seen[val] = true;
+
+            if((usedMask & bit) != 0) return false;
+            usedMask |= bit;
             filledCells++;
 
             if(sum>targetSum) return false;
@@ -55,18 +56,11 @@ public class Run {
 
         if(length == 0) return sum == targetSum;
         if(remainingTarget<=0) return false;
-        System.out.println("Lookup: sum=" + remainingTarget + ", length=" + length);
-        List<Set<Integer>> sets = CombinationGenerator.getCombinations(remainingTarget, length);
+        List<Integer> combinations = CombinationGenerator.getCombinations(remainingTarget, length);
 
-        for(Set<Integer> set: sets) {
-            boolean compatible = true;
-            for(int i: set) {
-                if(seen[i]) {
-                    compatible = false;
-                    break;
-                }
-            }
-            if(compatible) {
+
+        for (int combinationMask : combinations) {
+            if ((combinationMask & usedMask) == 0) {
                 return true;
             }
         }

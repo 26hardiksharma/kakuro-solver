@@ -41,4 +41,6 @@ public class Cell {
     public void display() {
         System.out.println(this.isBlack + " " + this.value + " " + this.acrossSum + " " +this.downSum);
     }
+
+    
 }

@@ -17,6 +17,13 @@ public class Board {
         initialize();
     }
 
+    public int getRows() {
+        return this.rows;
+    }
+
+    public int getCols() {
+        return this.cols;
+    }
     private void initialize() {
         for (int i = 0; i < rows; i++) {
             for (int j = 0; j < cols; j++) {

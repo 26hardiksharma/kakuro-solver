@@ -2,14 +2,18 @@ import  java.util.*;
 
 public class CombinationGenerator {
     private record RunKey(int sum,int length) {}
-    private static Map<RunKey,List<Set<Integer>>> combinations = new HashMap<>();
+    private static Map<RunKey, List<Integer>> combinations = new HashMap<>();
 
-    private static void generateCombinations(int remainingSum,int start,int remainingCount,Set<Integer> current,List<Set<Integer>> result) {
-
+    private static void generateCombinations(int remainingSum,int start,int remainingCount,Set<Integer> current,List<Integer> result) {
+        
         if(remainingSum < remainingCount) return;
         if(remainingCount == 0) {
             if(remainingSum == 0) {
-                result.add(new HashSet<>(current));
+                int mask = 0;
+                for(int digit: current) {
+                    mask |= (1<< digit);
+                }
+                result.add(mask);
             }
             return;
         }
@@ -22,10 +26,11 @@ public class CombinationGenerator {
     }
 
     public static void initialize() {
+        combinations.clear();
         for (int length = 1; length <= 9; length++) {
             for (int sum = 1; sum <= 45; sum++) {
 
-                List<Set<Integer>> result = new ArrayList<>();
+                List<Integer> result = new ArrayList<>();
 
                 generateCombinations(sum, 1, length, new HashSet<>(), result);
                 
@@ -34,7 +39,7 @@ public class CombinationGenerator {
         }
     }
 
-    public static List<Set<Integer>> getCombinations(int sum, int length) {
+    public static List<Integer> getCombinations(int sum, int length) {
         return combinations.get(new RunKey(sum, length));
     }
 
