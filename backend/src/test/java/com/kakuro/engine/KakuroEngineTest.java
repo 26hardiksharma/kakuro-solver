@@ -258,6 +258,27 @@ class KakuroEngineTest {
                 assertTrue(run.getCells().size() >= 2 && run.getCells().size() <= 9);
             }
 
+            // Ensure no interior row or column is a solid wall of black cells
+            for (int r = 1; r < board.getRows(); r++) {
+                boolean allBlack = true;
+                for (int c = 1; c < board.getCols(); c++) {
+                    if (!board.getCell(r, c).isBlack) allBlack = false;
+                }
+                assertFalse(allBlack, "Interior row " + r + " should not be completely black");
+            }
+            for (int c = 1; c < board.getCols(); c++) {
+                boolean allBlack = true;
+                for (int r = 1; r < board.getRows(); r++) {
+                    if (!board.getCell(r, c).isBlack) allBlack = false;
+                }
+                assertFalse(allBlack, "Interior col " + c + " should not be completely black");
+            }
+
+            if (diff == KakuroGenerator.Difficulty.MEDIUM) {
+                System.out.println("Sample generated MEDIUM 7x7 layout:");
+                board.display();
+            }
+
             Solver solver = new Solver(board);
             assertTrue(solver.solveMRV(200_000L), "Generated " + diff + " board should be solvable");
             assertValidSolution(board);

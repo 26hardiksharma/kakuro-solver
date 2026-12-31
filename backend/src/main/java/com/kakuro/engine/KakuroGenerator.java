@@ -4,9 +4,9 @@ import java.util.*;
 
 public class KakuroGenerator {
     public enum Difficulty {
-        EASY(5, 5, 0.36, 4, 40),
-        MEDIUM(7, 7, 0.27, 6, 30),
-        HARD(9, 9, 0.20, 8, 12);
+        EASY(5, 5, 0.34, 4, 30),
+        MEDIUM(7, 7, 0.28, 6, 20),
+        HARD(9, 9, 0.22, 8, 10);
 
         public final int defaultSize;
         public final int minSize;
@@ -46,7 +46,8 @@ public class KakuroGenerator {
         int maxRun = Math.min(difficulty.maxRunLength, CombinationGenerator.MAX_LENGTH);
 
         for (int attempt = 0; attempt < difficulty.maxUniqueAttempts; attempt++) {
-            boolean[][] black = generateValidLayout(rows, cols, difficulty.blackDensity, maxRun, attempt < 25);
+            boolean symmetric = attempt < (difficulty.maxUniqueAttempts * 2) / 3;
+            boolean[][] black = generateScatteredLayout(rows, cols, difficulty.blackDensity, maxRun, symmetric);
             if (black == null) continue;
 
             int[][] values = new int[rows][cols];
@@ -57,14 +58,13 @@ public class KakuroGenerator {
                 fallback = board;
             }
 
-            // Only run uniqueness check on small/medium boards or early attempts to keep latency snappy
             if (rows * cols <= 81) {
                 Solver solver = new Solver(board);
                 int solutions = solver.countSolutions(2);
                 if (solutions == 1) {
                     return new GeneratedPuzzle(board, true);
                 }
-            } else if (fallback != null) {
+            } else {
                 return new GeneratedPuzzle(fallback, false);
             }
         }
@@ -73,86 +73,154 @@ public class KakuroGenerator {
             return new GeneratedPuzzle(fallback, false);
         }
 
-        // Guaranteed deterministic fallback layout (4+ safe alternating blocks)
-        boolean[][] safeBlack = buildSafeFallbackLayout(rows, cols, maxRun);
-        int[][] values = new int[rows][cols];
-        if (!fillValues(safeBlack, values, rows, cols)) {
-            throw new IllegalStateException("Failed to fill generated Kakuro board.");
+        // Last resort: non-symmetric scattered layout with relaxed maxRun
+        for (int attempt = 0; attempt < 20; attempt++) {
+            boolean[][] black = generateScatteredLayout(rows, cols, 0.25, CombinationGenerator.MAX_LENGTH, false);
+            if (black == null) continue;
+            int[][] values = new int[rows][cols];
+            if (fillValues(black, values, rows, cols)) {
+                Board board = buildBoardWithClues(black, values, rows, cols);
+                boolean unique = rows * cols <= 64 && new Solver(board).countSolutions(2) == 1;
+                return new GeneratedPuzzle(board, unique);
+            }
         }
-        Board board = buildBoardWithClues(safeBlack, values, rows, cols);
-        boolean unique = rows * cols <= 64 && new Solver(board).countSolutions(2) == 1;
-        return new GeneratedPuzzle(board, unique);
+
+        throw new IllegalStateException("Failed to generate a valid Kakuro layout.");
     }
 
-    private boolean[][] generateValidLayout(
+    /**
+     * Builds an organic, scattered black-cell pattern by starting from an open interior,
+     * splitting any overly long runs, and placing random black cells (optionally symmetric)
+     * only when doing so keeps every run in [2, maxRun], keeps all white cells connected,
+     * and avoids solid all-black interior rows/columns.
+     */
+    private boolean[][] generateScatteredLayout(
             int rows,
             int cols,
-            double density,
+            double targetDensity,
             int maxRun,
             boolean symmetric) {
-        int innerRows = rows - 1;
-        int innerCols = cols - 1;
+        int innerCells = (rows - 1) * (cols - 1);
+        int targetBlack = Math.max(1, (int) Math.round(innerCells * targetDensity));
 
-        for (int tries = 0; tries < 250; tries++) {
+        for (int tries = 0; tries < 80; tries++) {
             boolean[][] black = new boolean[rows][cols];
             for (int r = 0; r < rows; r++) black[r][0] = true;
             for (int c = 0; c < cols; c++) black[0][c] = true;
 
+            int placed = 0;
+
+            // Phase 1: Randomly scatter black cells without creating 1-cell runs or disconnecting the grid.
+            List<int[]> candidates = new ArrayList<>(innerCells);
             for (int r = 1; r < rows; r++) {
                 for (int c = 1; c < cols; c++) {
-                    if (symmetric) {
-                        int sr = rows - r;
-                        int sc = cols - c;
-                        if (r > sr || (r == sr && c > sc)) continue;
-                        if (random.nextDouble() < density) {
-                            black[r][c] = true;
-                            if (sr >= 1 && sr < rows && sc >= 1 && sc < cols) {
-                                black[sr][sc] = true;
-                            }
-                        }
-                    } else if (random.nextDouble() < density) {
-                        black[r][c] = true;
-                    }
+                    candidates.add(new int[]{r, c});
+                }
+            }
+            Collections.shuffle(candidates, random);
+
+            for (int[] pos : candidates) {
+                if (placed >= targetBlack) break;
+                int r = pos[0];
+                int c = pos[1];
+                if (black[r][c]) continue;
+
+                int sr = rows - r;
+                int sc = cols - c;
+                boolean hasTwin = symmetric && (sr != r || sc != c)
+                        && sr >= 1 && sr < rows && sc >= 1 && sc < cols;
+
+                black[r][c] = true;
+                if (hasTwin) black[sr][sc] = true;
+
+                if (hasNoSingleCellRuns(black, rows, cols)
+                        && hasNoSolidInteriorLines(black, rows, cols)
+                        && isConnected(black, rows, cols)) {
+                    placed += hasTwin ? 2 : 1;
+                } else {
+                    black[r][c] = false;
+                    if (hasTwin) black[sr][sc] = false;
                 }
             }
 
-            if (isValidLayout(black, rows, cols, maxRun, (innerRows * innerCols) / 3)) {
+            // Phase 2: Break up any run still longer than maxRun at a random interior offset.
+            if (!splitLongRuns(black, rows, cols, maxRun, symmetric)) {
+                continue;
+            }
+
+            if (isValidLayout(black, rows, cols, maxRun, Math.max(4, innerCells / 2))) {
                 return black;
             }
         }
+
         return null;
     }
 
-    private boolean[][] buildSafeFallbackLayout(int rows, int cols, int maxRun) {
-        boolean[][] black = new boolean[rows][cols];
-        for (int r = 0; r < rows; r++) black[r][0] = true;
-        for (int c = 0; c < cols; c++) black[0][c] = true;
-
-        // Place periodic divider walls so every run stays within [2, maxRun]
-        int step = Math.max(3, Math.min(maxRun, 4));
-        for (int r = step; r < rows - 2; r += step) {
-            for (int c = 1; c < cols; c++) {
-                black[r][c] = true;
-            }
-        }
-        for (int c = step; c < cols - 2; c += step) {
-            for (int r = 1; r < rows; r++) {
-                black[r][c] = true;
-            }
-        }
-        return black;
-    }
-
-    private boolean isValidLayout(
+    private boolean splitLongRuns(
             boolean[][] black,
             int rows,
             int cols,
             int maxRun,
-            int minWhiteCells) {
-        int whiteCount = 0;
-        int startR = -1;
-        int startC = -1;
+            boolean symmetric) {
+        for (int guard = 0; guard < 120; guard++) {
+            int[] splitRun = findLongRun(black, rows, cols, maxRun);
+            if (splitRun == null) return true;
 
+            boolean horizontal = splitRun[0] == 0;
+            int fixed = splitRun[1];
+            int start = splitRun[2];
+            int len = splitRun[3];
+
+            // Valid split positions keep at least 2 white cells on each side
+            int lo = start + 2;
+            int hi = start + len - 3;
+            if (lo > hi) return false;
+
+            List<Integer> positions = new ArrayList<>();
+            for (int p = lo; p <= hi; p++) positions.add(p);
+            Collections.shuffle(positions, random);
+
+            boolean placed = false;
+            for (int p : positions) {
+                int r = horizontal ? fixed : p;
+                int c = horizontal ? p : fixed;
+                int sr = rows - r;
+                int sc = cols - c;
+                boolean hasTwin = symmetric && (sr != r || sc != c)
+                        && sr >= 1 && sr < rows && sc >= 1 && sc < cols;
+
+                boolean wasR = black[r][c];
+                boolean wasS = hasTwin && black[sr][sc];
+                black[r][c] = true;
+                if (hasTwin) black[sr][sc] = true;
+
+                if (hasNoSingleCellRuns(black, rows, cols)
+                        && hasNoSolidInteriorLines(black, rows, cols)
+                        && isConnected(black, rows, cols)) {
+                    placed = true;
+                    break;
+                }
+
+                // If symmetric twin failed, try placing just the single cell to break the run
+                black[r][c] = wasR;
+                if (hasTwin) black[sr][sc] = wasS;
+                black[r][c] = true;
+                if (hasNoSingleCellRuns(black, rows, cols)
+                        && hasNoSolidInteriorLines(black, rows, cols)
+                        && isConnected(black, rows, cols)) {
+                    placed = true;
+                    break;
+                }
+                black[r][c] = wasR;
+            }
+
+            if (!placed) return false;
+        }
+        return false;
+    }
+
+    /** Returns {0=horizontal|1=vertical, rowOrCol, start, length} of the first run exceeding maxRun, or null. */
+    private int[] findLongRun(boolean[][] black, int rows, int cols, int maxRun) {
         for (int r = 1; r < rows; r++) {
             int c = 1;
             while (c < cols) {
@@ -160,22 +228,13 @@ public class KakuroGenerator {
                     c++;
                     continue;
                 }
-                int len = 0;
-                while (c < cols && !black[r][c]) {
-                    if (startR == -1) {
-                        startR = r;
-                        startC = c;
-                    }
-                    whiteCount++;
-                    len++;
-                    c++;
+                int start = c;
+                while (c < cols && !black[r][c]) c++;
+                if (c - start > maxRun) {
+                    return new int[]{0, r, start, c - start};
                 }
-                if (len < 2 || len > maxRun) return false;
             }
         }
-
-        if (whiteCount < Math.max(4, minWhiteCells)) return false;
-
         for (int c = 1; c < cols; c++) {
             int r = 1;
             while (r < rows) {
@@ -183,16 +242,85 @@ public class KakuroGenerator {
                     r++;
                     continue;
                 }
-                int len = 0;
-                while (r < rows && !black[r][c]) {
-                    len++;
-                    r++;
+                int start = r;
+                while (r < rows && !black[r][c]) r++;
+                if (r - start > maxRun) {
+                    return new int[]{1, c, start, r - start};
                 }
-                if (len < 2 || len > maxRun) return false;
             }
         }
+        return null;
+    }
 
-        // Check white cells form a single connected component
+    private boolean hasNoSingleCellRuns(boolean[][] black, int rows, int cols) {
+        for (int r = 1; r < rows; r++) {
+            int c = 1;
+            while (c < cols) {
+                if (black[r][c]) {
+                    c++;
+                    continue;
+                }
+                int start = c;
+                while (c < cols && !black[r][c]) c++;
+                if (c - start < 2) return false;
+            }
+        }
+        for (int c = 1; c < cols; c++) {
+            int r = 1;
+            while (r < rows) {
+                if (black[r][c]) {
+                    r++;
+                    continue;
+                }
+                int start = r;
+                while (r < rows && !black[r][c]) r++;
+                if (r - start < 2) return false;
+            }
+        }
+        return true;
+    }
+
+    private boolean hasNoSolidInteriorLines(boolean[][] black, int rows, int cols) {
+        for (int r = 1; r < rows; r++) {
+            boolean allBlack = true;
+            for (int c = 1; c < cols; c++) {
+                if (!black[r][c]) {
+                    allBlack = false;
+                    break;
+                }
+            }
+            if (allBlack) return false;
+        }
+        for (int c = 1; c < cols; c++) {
+            boolean allBlack = true;
+            for (int r = 1; r < rows; r++) {
+                if (!black[r][c]) {
+                    allBlack = false;
+                    break;
+                }
+            }
+            if (allBlack) return false;
+        }
+        return true;
+    }
+
+    private boolean isConnected(boolean[][] black, int rows, int cols) {
+        int whiteCount = 0;
+        int startR = -1;
+        int startC = -1;
+        for (int r = 1; r < rows; r++) {
+            for (int c = 1; c < cols; c++) {
+                if (!black[r][c]) {
+                    if (startR == -1) {
+                        startR = r;
+                        startC = c;
+                    }
+                    whiteCount++;
+                }
+            }
+        }
+        if (whiteCount == 0) return false;
+
         boolean[][] visited = new boolean[rows][cols];
         ArrayDeque<int[]> bfs = new ArrayDeque<>();
         visited[startR][startC] = true;
@@ -213,8 +341,26 @@ public class KakuroGenerator {
                 }
             }
         }
-
         return seen == whiteCount;
+    }
+
+    private boolean isValidLayout(
+            boolean[][] black,
+            int rows,
+            int cols,
+            int maxRun,
+            int minWhiteCells) {
+        int whiteCount = 0;
+        for (int r = 1; r < rows; r++) {
+            for (int c = 1; c < cols; c++) {
+                if (!black[r][c]) whiteCount++;
+            }
+        }
+        if (whiteCount < minWhiteCells) return false;
+        return findLongRun(black, rows, cols, maxRun) == null
+                && hasNoSingleCellRuns(black, rows, cols)
+                && hasNoSolidInteriorLines(black, rows, cols)
+                && isConnected(black, rows, cols);
     }
 
     private boolean fillValues(boolean[][] black, int[][] values, int rows, int cols) {
@@ -306,7 +452,6 @@ public class KakuroGenerator {
             m ^= bit;
             digits[idx++] = Integer.numberOfTrailingZeros(bit);
         }
-        // Fisher-Yates shuffle
         for (int i = digits.length - 1; i > 0; i--) {
             int j = random.nextInt(i + 1);
             int tmp = digits[i];
