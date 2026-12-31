@@ -3,6 +3,9 @@ public class Cell {
     int value = 0;
     int acrossSum = 0;
     int downSum = 0;
+
+    Run horizontalRun;
+    Run verticalRun;
     
     public Cell() {
         

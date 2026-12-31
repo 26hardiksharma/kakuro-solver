@@ -54,7 +54,8 @@ public class Run {
         int length = cells.size() - filledCells;
 
         if(length == 0) return sum == targetSum;
-
+        if(remainingTarget<=0) return false;
+        System.out.println("Lookup: sum=" + remainingTarget + ", length=" + length);
         List<Set<Integer>> sets = CombinationGenerator.getCombinations(remainingTarget, length);
 
         for(Set<Integer> set: sets) {

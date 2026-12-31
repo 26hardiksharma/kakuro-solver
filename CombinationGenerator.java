@@ -1,10 +1,10 @@
 import  java.util.*;
 
 public class CombinationGenerator {
-
+    private record RunKey(int sum,int length) {}
     private static Map<RunKey,List<Set<Integer>>> combinations = new HashMap<>();
 
-    private void generateCombinations(int remainingSum,int start,int remainingCount,Set<Integer> current,List<Set<Integer>> result) {
+    private static void generateCombinations(int remainingSum,int start,int remainingCount,Set<Integer> current,List<Set<Integer>> result) {
 
         if(remainingSum < remainingCount) return;
         if(remainingCount == 0) {
@@ -21,7 +21,7 @@ public class CombinationGenerator {
 
     }
 
-    public void initialize() {
+    public static void initialize() {
         for (int length = 1; length <= 9; length++) {
             for (int sum = 1; sum <= 45; sum++) {
 

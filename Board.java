@@ -6,6 +6,9 @@ public class Board {
     private final int rows;
     private final int cols;
 
+    private List<Run> horizontalRuns;
+    private List<Run> verticalRuns;
+
     public Board(int rows, int cols) {
         this.rows = rows;
         this.cols = cols;
@@ -101,5 +104,35 @@ public class Board {
         return runs;
     }
 
-    
+    public void initializeRuns() {
+        horizontalRuns = getHorizontalRuns();
+        verticalRuns = getVerticalRuns();
+
+        for(Run run: horizontalRuns) {
+            for(Cell cell : run.getCells()) {
+                cell.horizontalRun = run;
+            }
+        }
+
+        for(Run run: verticalRuns) {
+            for(Cell cell : run.getCells()) {
+                cell.verticalRun = run;
+            }
+        }
+    }
+
+    public Cell getEmptyCell() {
+        for (int i = 0; i < rows; i++) {
+            for (int j = 0; j < cols; j++) {
+                Cell cell = grid[i][j];
+
+                if (!cell.isBlack && cell.value == 0) {
+                    return cell;
+                }
+            }
+        }
+
+        return null;
+    }
+
 }
