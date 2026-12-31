@@ -1,14 +1,19 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { CellState, Coord } from '../types';
 
+export type EditorMode = 'play' | 'notes' | 'design';
+
 interface KakuroGridProps {
   grid: CellState[][];
   selected: Coord | null;
-  mode: 'play' | 'design';
+  mode: EditorMode;
   onSelect: (coord: Coord) => void;
   onToggleBlack: (coord: Coord) => void;
   onSetDigit: (coord: Coord, value: number) => void;
+  onToggleNote: (coord: Coord, digit: number) => void;
 }
+
+const NOTE_DIGITS = [1, 2, 3, 4, 5, 6, 7, 8, 9];
 
 function findRunCells(grid: CellState[][], coord: Coord): { h: Coord[]; v: Coord[] } {
   const rows = grid.length;
@@ -32,6 +37,15 @@ function findRunCells(grid: CellState[][], coord: Coord): { h: Coord[]; v: Coord
   return { h, v };
 }
 
+function parseDigitFromKey(e: React.KeyboardEvent<HTMLDivElement>): number | null {
+  if (e.key >= '1' && e.key <= '9') return Number(e.key);
+  if (e.code.startsWith('Digit') && e.code.length === 6) {
+    const n = Number(e.code.charAt(5));
+    if (n >= 1 && n <= 9) return n;
+  }
+  return null;
+}
+
 export function KakuroGrid({
   grid,
   selected,
@@ -39,6 +53,7 @@ export function KakuroGrid({
   onSelect,
   onToggleBlack,
   onSetDigit,
+  onToggleNote,
 }: KakuroGridProps) {
   const rows = grid.length;
   const cols = grid[0].length;
@@ -69,6 +84,7 @@ export function KakuroGrid({
 
   const digitFontSize = Math.round(cellSize * 0.48);
   const clueFontSize = Math.max(8, Math.round(cellSize * 0.24));
+  const noteFontSize = Math.max(7, Math.round(cellSize * 0.22));
 
   const runHighlight = useMemo(() => {
     const set = new Set<string>();
@@ -81,7 +97,6 @@ export function KakuroGrid({
 
   const conflicts = useMemo(() => {
     const bad = new Set<string>();
-    // Horizontal runs
     for (let r = 0; r < rows; r++) {
       let c = 0;
       while (c < cols) {
@@ -104,7 +119,6 @@ export function KakuroGrid({
         }
       }
     }
-    // Vertical runs
     for (let c = 0; c < cols; c++) {
       let r = 0;
       while (r < rows) {
@@ -131,7 +145,7 @@ export function KakuroGrid({
   }, [grid, rows, cols]);
 
   function handleKeyDown(e: React.KeyboardEvent<HTMLDivElement>) {
-    if (!selected) return;
+    if (!selected || e.ctrlKey || e.metaKey || e.altKey) return;
     const { row, col } = selected;
 
     if (e.key === 'ArrowUp' && row > 0) {
@@ -146,10 +160,15 @@ export function KakuroGrid({
     } else if (e.key === 'ArrowRight' && col < cols - 1) {
       e.preventDefault();
       onSelect({ row, col: col + 1 });
-    } else if (mode === 'play' && !grid[row][col].isBlack) {
-      if (e.key >= '1' && e.key <= '9') {
+    } else if ((mode === 'play' || mode === 'notes') && !grid[row][col].isBlack) {
+      const digit = parseDigitFromKey(e);
+      if (digit !== null) {
         e.preventDefault();
-        onSetDigit(selected, Number(e.key));
+        if (mode === 'notes' || e.shiftKey) {
+          onToggleNote(selected, digit);
+        } else {
+          onSetDigit(selected, digit);
+        }
       } else if (e.key === 'Backspace' || e.key === 'Delete' || e.key === '0') {
         e.preventDefault();
         onSetDigit(selected, 0);
@@ -229,6 +248,7 @@ export function KakuroGrid({
 
             const inRun = runHighlight.has(key);
             const isConflict = conflicts.has(key);
+            const noteMask = cell.notes ?? 0;
             const classes = [
               'k-cell',
               'k-cell-white',
@@ -264,7 +284,19 @@ export function KakuroGrid({
                     cell.source === 'solved' ? `${Math.min(r * 18 + c * 14, 240)}ms` : undefined,
                 }}
               >
-                {cell.value > 0 ? cell.value : ''}
+                {cell.value > 0 ? (
+                  cell.value
+                ) : noteMask !== 0 ? (
+                  <span className="note-grid" style={{ fontSize: noteFontSize }}>
+                    {NOTE_DIGITS.map((d) => (
+                      <span key={d} className="note-cell">
+                        {(noteMask & (1 << d)) !== 0 ? d : ''}
+                      </span>
+                    ))}
+                  </span>
+                ) : (
+                  ''
+                )}
               </button>
             );
           })

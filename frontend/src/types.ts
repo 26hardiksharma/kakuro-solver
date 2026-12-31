@@ -4,6 +4,7 @@ export interface CellState {
   downSum: number;
   value: number; // 0 = empty
   source: 'empty' | 'user' | 'solved';
+  notes?: number; // bitmask bits 1..9 for pencil marks
 }
 
 export interface Coord {
