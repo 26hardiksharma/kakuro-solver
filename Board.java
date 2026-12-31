@@ -10,6 +10,9 @@ public class Board {
     private List<Run> verticalRuns;
 
     public Board(int rows, int cols) {
+        if (rows <= 0 || cols <= 0) {
+            throw new IllegalArgumentException("Board dimensions must be positive: " + rows + "x" + cols);
+        }
         this.rows = rows;
         this.cols = cols;
         this.grid = new Cell[rows][cols];
@@ -33,6 +36,9 @@ public class Board {
     }
 
     public Cell getCell(int row, int col) {
+        if (row < 0 || row >= rows || col < 0 || col >= cols) {
+            throw new IndexOutOfBoundsException("Cell (" + row + ", " + col + ") out of bounds.");
+        }
         return grid[row][col];
     }
 

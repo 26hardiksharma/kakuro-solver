@@ -8,7 +8,19 @@ public class Run {
     private final int targetSum;
 
     public Run(List<Cell> cells, int targetSum) {
+        if (targetSum < 0) {
+            throw new IllegalArgumentException("Target sum cannot be negative: " + targetSum);
+        }
         this.cellArray = cells.toArray(new Cell[0]);
+        Set<Cell> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+        for (Cell c : this.cellArray) {
+            if (c == null) {
+                throw new IllegalArgumentException("Run cannot contain null cells.");
+            }
+            if (!seen.add(c)) {
+                throw new IllegalArgumentException("Run cannot contain duplicate cell references.");
+            }
+        }
         this.cells = Collections.unmodifiableList(Arrays.asList(this.cellArray));
         this.targetSum = targetSum;
     }
@@ -34,8 +46,11 @@ public class Run {
         System.out.println("Target sum: " + this.getTargetSum());
     }
 
-    /** Returns true if the current partial or complete assignment in this run can still reach targetSum. */
-    public boolean isValid() {
+    /**
+     * Computes {sum, filledCells, usedMask} for this run, returning false on invalid/duplicate values
+     * or if sum already exceeds targetSum.
+     */
+    private boolean computeRunState(int[] outState) {
         int sum = 0;
         int filledCells = 0;
         int usedMask = 0;
@@ -55,6 +70,21 @@ public class Run {
             if (sum > targetSum) return false;
         }
 
+        outState[0] = sum;
+        outState[1] = filledCells;
+        outState[2] = usedMask;
+        return true;
+    }
+
+    /** Returns true if the current partial or complete assignment in this run can still reach targetSum. */
+    public boolean isValid() {
+        int[] state = new int[3];
+        if (!computeRunState(state)) return false;
+
+        int sum = state[0];
+        int filledCells = state[1];
+        int usedMask = state[2];
+
         int length = cellArray.length - filledCells;
         if (length == 0) return sum == targetSum;
 
@@ -72,24 +102,12 @@ public class Run {
 
     /** Returns a bitmask of all digits allowed in the remaining empty cells of this run. */
     public int getAllowedMask() {
-        int sum = 0;
-        int filledCells = 0;
-        int usedMask = 0;
+        int[] state = new int[3];
+        if (!computeRunState(state)) return 0;
 
-        for (Cell c : cellArray) {
-            int val = c.value;
-            if (val == 0) continue;
-            if (val < 1 || val > CombinationGenerator.MAX_DIGIT) return 0;
-
-            int bit = 1 << val;
-            if ((usedMask & bit) != 0) return 0;
-
-            usedMask |= bit;
-            sum += val;
-            filledCells++;
-
-            if (sum > targetSum) return 0;
-        }
+        int sum = state[0];
+        int filledCells = state[1];
+        int usedMask = state[2];
 
         int length = cellArray.length - filledCells;
         if (length == 0 || targetSum <= sum) return 0;
@@ -105,7 +123,7 @@ public class Run {
     }
 
     private static boolean canMatchSkip(
-            Cell[] emptyCells,
+            int[] emptyMasks,
             int idx,
             int count,
             int skipIdx,
@@ -116,11 +134,11 @@ public class Run {
         if (idx == count) return true;
         if (deadStamp[availMask] == stamp) return false;
 
-        int choices = emptyCells[idx].candidatesMask & availMask;
+        int choices = emptyMasks[idx] & availMask;
         while (choices != 0) {
             int bit = choices & -choices;
             choices ^= bit;
-            if (canMatchSkip(emptyCells, idx + 1, count, skipIdx, availMask ^ bit, deadStamp, stamp)) {
+            if (canMatchSkip(emptyMasks, idx + 1, count, skipIdx, availMask ^ bit, deadStamp, stamp)) {
                 return true;
             }
         }
@@ -129,13 +147,16 @@ public class Run {
     }
 
     /**
-     * Analyzes this run against its empty cells' candidate masks using sum bounds and
-     * exact combination-to-cell bipartite matching.
+     * Analyzes this run against solver-managed candidate masks using sum bounds and
+     * exact combination-to-cell bipartite matching (ordered smallest-domain-first).
      * outResult receives {possibleMask, requiredMask, emptyCount, remainingTarget, sumMin, sumMax}.
      */
     boolean analyzeDomains(
+            int[] candidateMasks,
+            IdentityHashMap<Cell, Integer> cellIds,
             int[] outResult,
             Cell[] emptyBuf,
+            int[] emptyMasks,
             int[] perCellAllowed,
             int[] deadStamp,
             int[] stampRef) {
@@ -153,9 +174,11 @@ public class Run {
                     throw new IllegalArgumentException(
                             "Run has more than " + emptyBuf.length + " empty cells, which exceeds standard Kakuro bounds.");
                 }
-                int m = c.candidatesMask;
+                int m = candidateMasks[cellIds.get(c)];
                 if (m == 0) return false;
-                emptyBuf[emptyCount++] = c;
+                emptyBuf[emptyCount] = c;
+                emptyMasks[emptyCount] = m;
+                emptyCount++;
                 emptyUnion |= m;
                 sumMin += Integer.numberOfTrailingZeros(m);
                 sumMax += 31 - Integer.numberOfLeadingZeros(m);
@@ -181,6 +204,22 @@ public class Run {
         int remainingTarget = targetSum - sum;
         if (remainingTarget < sumMin || remainingTarget > sumMax) return false;
 
+        // Sort empty cells smallest-domain-first (insertion sort; emptyCount <= 9)
+        // so canMatchSkip prunes tighter while keeping a fixed index order for deadStamp.
+        for (int i = 1; i < emptyCount; i++) {
+            Cell keyCell = emptyBuf[i];
+            int keyMask = emptyMasks[i];
+            int keyBits = Integer.bitCount(keyMask);
+            int j = i - 1;
+            while (j >= 0 && Integer.bitCount(emptyMasks[j]) > keyBits) {
+                emptyBuf[j + 1] = emptyBuf[j];
+                emptyMasks[j + 1] = emptyMasks[j];
+                j--;
+            }
+            emptyBuf[j + 1] = keyCell;
+            emptyMasks[j + 1] = keyMask;
+        }
+
         for (int i = 0; i < emptyCount; i++) {
             perCellAllowed[i] = 0;
         }
@@ -204,7 +243,7 @@ public class Run {
             }
 
             int stamp = nextStamp(deadStamp, stampRef);
-            if (!canMatchSkip(emptyBuf, 0, emptyCount, -1, comb, deadStamp, stamp)) {
+            if (!canMatchSkip(emptyMasks, 0, emptyCount, -1, comb, deadStamp, stamp)) {
                 continue;
             }
 
@@ -213,12 +252,12 @@ public class Run {
             feasibleCount++;
 
             for (int i = 0; i < emptyCount; i++) {
-                int cand = emptyBuf[i].candidatesMask & comb & ~perCellAllowed[i];
+                int cand = emptyMasks[i] & comb & ~perCellAllowed[i];
                 while (cand != 0) {
                     int bit = cand & -cand;
                     cand ^= bit;
                     int innerStamp = nextStamp(deadStamp, stampRef);
-                    if (canMatchSkip(emptyBuf, 0, emptyCount, i, comb ^ bit, deadStamp, innerStamp)) {
+                    if (canMatchSkip(emptyMasks, 0, emptyCount, i, comb ^ bit, deadStamp, innerStamp)) {
                         perCellAllowed[i] |= bit;
                     }
                 }
