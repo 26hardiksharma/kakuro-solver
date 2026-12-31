@@ -289,4 +289,16 @@ class KakuroEngineTest {
         assertThrows(IllegalArgumentException.class,
                 () -> generator.generate(15, 15, KakuroGenerator.Difficulty.HARD));
     }
+
+    @Test
+    void generatesQuicklySolvable12x12HardBoard() {
+        KakuroGenerator generator = new KakuroGenerator(new java.util.Random(7L));
+        KakuroGenerator.GeneratedPuzzle puzzle =
+                generator.generate(12, 12, KakuroGenerator.Difficulty.HARD);
+        Board board = puzzle.board();
+
+        Solver solver = new Solver(board);
+        assertTrue(solver.solveMRV(1_000_000L), "12x12 HARD board should solve within attempt budget");
+        assertValidSolution(board);
+    }
 }

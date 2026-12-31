@@ -15,7 +15,7 @@ import java.util.Locale;
 @Service
 public class KakuroService {
     private static final int MAX_GRID_SIZE = 20;
-    private static final long DEFAULT_MAX_ATTEMPTS = 500_000L;
+    private static final long DEFAULT_MAX_ATTEMPTS = 1_000_000L;
     private static final long HARD_MAX_ATTEMPTS = 2_000_000L;
 
     public KakuroService() {

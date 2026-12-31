@@ -6,7 +6,7 @@ public class KakuroGenerator {
     public enum Difficulty {
         EASY(5, 5, 0.34, 4, 30),
         MEDIUM(7, 7, 0.28, 6, 20),
-        HARD(9, 9, 0.22, 8, 10);
+        HARD(9, 9, 0.27, 7, 10);
 
         public final int defaultSize;
         public final int minSize;
@@ -65,7 +65,16 @@ public class KakuroGenerator {
                     return new GeneratedPuzzle(board, true);
                 }
             } else {
-                return new GeneratedPuzzle(fallback, false);
+                // Ensure larger boards (10x10-12x12) are solvable well within the API attempt limit
+                Solver solver = new Solver(board);
+                if (solver.solveMRV(150_000L)) {
+                    for (int r = 0; r < rows; r++) {
+                        for (int c = 0; c < cols; c++) {
+                            if (!board.getCell(r, c).isBlack) board.getCell(r, c).value = 0;
+                        }
+                    }
+                    return new GeneratedPuzzle(board, false);
+                }
             }
         }
 
